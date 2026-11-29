@@ -1,0 +1,422 @@
+// The sea, BubbleZoo's first world, filling the smart board's screen: the Three.js scene, the creatures, food
+// and touches from several fingers at once. Touching the water drops food (holding drops more), dragging
+// makes a current, and touching a creature makes it react.
+
+import * as THREE from 'three';
+import { audio, pentatonic, pop, tone, wake } from '#lib/media/sound.ts';
+import { Creature, DEPTH, type Food, type Tank } from './creature.ts';
+import { Effects } from './fx.ts';
+import { buildShape, type Shape } from './mesh.ts';
+import { Ocean } from './ocean.ts';
+import { fakeColouring, finish, mulberry, nameSprite, toTexture } from './paint.ts';
+import { species as allSpecies, speciesById, type Species, type SpeciesId } from './species.ts';
+import { water } from './water.ts';
+
+const FOV = 40;
+const CAMERA_Z = 14;
+const MAX_CREATURES = 30;
+const FOOD_Z = 0.5;
+
+/** A drawing that came from the camera (or was fake-coloured). */
+export type Drawing = {
+	species: SpeciesId;
+	/** The 1000 × 560 drawing area, in the colours from the paper. */
+	picture: HTMLCanvasElement;
+	/** The name as the child wrote it, if there is one. */
+	name?: HTMLCanvasElement;
+};
+
+type Finger = {
+	id: number;
+	mode: 'water' | 'creature' | 'drag';
+	x: number;
+	y: number;
+	startX: number;
+	startY: number;
+	world: THREE.Vector3;
+	time: number;
+	dropped: number;
+	nextDrop: number;
+};
+
+export class Aquarium implements Tank {
+	readonly renderer: THREE.WebGLRenderer;
+	readonly scene = new THREE.Scene();
+	readonly camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 120);
+	readonly creatures: Creature[] = [];
+	readonly food: Food[] = [];
+	time = 0;
+	sound = true;
+	private readonly ocean = new Ocean();
+	private readonly effects = new Effects(water);
+	private readonly shapes = new Map<SpeciesId, Shape>();
+	private readonly fingers = new Map<number, Finger>();
+	private readonly raycaster = new THREE.Raycaster();
+	private frame = 0;
+	private last = 0;
+	private ready = false;
+	private disposed = false;
+	private pixelRatio: number;
+	private readonly maxPixelRatio: number;
+	private slow = { time: 0, frames: 0 };
+	private resizeObserver: ResizeObserver;
+
+	constructor(private readonly host: HTMLElement) {
+		this.renderer = new THREE.WebGLRenderer({
+			antialias: true,
+			powerPreference: 'high-performance'
+		});
+		this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+		this.maxPixelRatio = Math.min(window.devicePixelRatio || 1, 1.75);
+		this.pixelRatio = Math.min(this.maxPixelRatio, 1.5);
+		this.renderer.setPixelRatio(this.pixelRatio);
+		const canvas = this.renderer.domElement;
+		canvas.style.touchAction = 'none';
+		canvas.style.display = 'block';
+		canvas.style.width = '100%';
+		canvas.style.height = '100%';
+		host.appendChild(canvas);
+		this.camera.position.set(0, 0.4, CAMERA_Z);
+		this.camera.lookAt(0, 0, 0);
+		this.scene.add(this.ocean.group, this.effects.points);
+		canvas.addEventListener('pointerdown', this.down);
+		canvas.addEventListener('pointermove', this.move);
+		canvas.addEventListener('pointerup', this.up);
+		canvas.addEventListener('pointercancel', this.up);
+		canvas.addEventListener('contextmenu', (event) => event.preventDefault());
+		this.resizeObserver = new ResizeObserver(() => this.resize());
+		this.resizeObserver.observe(host);
+		this.resize();
+		this.frame = requestAnimationFrame(this.loop);
+	}
+
+	/** Builds the 3D bodies of every species and lets the sample creatures loose. */
+	async init(demo = 7) {
+		for (const species of allSpecies) {
+			this.shapes.set(species.id, await buildShape(species));
+			if (this.disposed) return;
+		}
+		this.ready = true;
+		const order: SpeciesId[] = [
+			'fish',
+			'turtle',
+			'jellyfish',
+			'fish',
+			'dolphin',
+			'octopus',
+			'seahorse',
+			'fish',
+			'jellyfish'
+		];
+		const random = mulberry(Date.now() % 1000);
+		for (let i = 0; i < demo; i++) {
+			const species = speciesById[order[i % order.length]];
+			const shape = this.shapes.get(species.id)!;
+			const picture = await fakeColouring(species, shape, Math.floor(random() * 1e6));
+			if (this.disposed) return;
+			const creature = new Creature(species, shape, toTexture(finish(picture, shape)), {
+				demo: true
+			});
+			const z = DEPTH[0] + random() * (DEPTH[1] - DEPTH[0] - 1);
+			creature.place(
+				new THREE.Vector3((random() * 2 - 1) * this.halfWidth(z) * 0.7, -2.5 + random() * 5, z)
+			);
+			this.adopt(creature);
+		}
+	}
+
+	get isReady() {
+		return this.ready;
+	}
+
+	/** Half the width of the visible sea at depth z. */
+	halfWidth(z: number) {
+		return (CAMERA_Z - z) * Math.tan(THREE.MathUtils.degToRad(FOV / 2)) * this.camera.aspect;
+	}
+
+	/** The point in the sea under a point on the screen (px relative to the canvas), at depth z. */
+	worldAt(x: number, y: number, z = FOOD_Z) {
+		const rect = this.renderer.domElement.getBoundingClientRect();
+		const ndc = new THREE.Vector2((x / rect.width) * 2 - 1, -(y / rect.height) * 2 + 1);
+		this.raycaster.setFromCamera(ndc, this.camera);
+		const { origin, direction } = this.raycaster.ray;
+		const t = (z - origin.z) / direction.z;
+		return origin.clone().addScaledVector(direction, t);
+	}
+
+	/** A new drawing from paper: it flies out of a point on the screen (the camera porthole) and swims off. */
+	add(drawing: Drawing, from?: { x: number; y: number }) {
+		const species = speciesById[drawing.species];
+		const shape = this.shapes.get(species.id);
+		if (!shape) return;
+		const name = drawing.name ? nameSprite(drawing.name) : undefined;
+		if (name) this.scene.add(name);
+		const creature = new Creature(species, shape, toTexture(finish(drawing.picture, shape)), {
+			name
+		});
+		const rect = this.renderer.domElement.getBoundingClientRect();
+		const start = this.worldAt(from?.x ?? rect.width * 0.12, from?.y ?? rect.height * 0.85, 4);
+		creature.enter(start);
+		this.adopt(creature);
+		this.makeRoom();
+		this.chime();
+	}
+
+	private adopt(creature: Creature) {
+		this.creatures.push(creature);
+		this.scene.add(creature.group);
+	}
+
+	/** When a real drawing arrives, a sample creature swims off; when the sea is full, the oldest does. */
+	private makeRoom() {
+		const staying = this.creatures.filter((c) => c.mode !== 'leave');
+		const demo = staying.find((c) => c.options.demo);
+		if (demo) demo.leave();
+		else if (staying.length > MAX_CREATURES) staying[0].leave();
+	}
+
+	private chime() {
+		if (!this.sound) return;
+		try {
+			const now = audio().currentTime;
+			[0, 2, 4, 7].forEach((step, i) =>
+				tone(pentatonic(step + 5), { instrument: 'bell', when: now + i * 0.11, gain: 0.12 })
+			);
+		} catch {
+			// Silence is fine.
+		}
+	}
+
+	// Tank: what the creatures ask of the sea.
+	eat(food: Food) {
+		food.eaten = true;
+		this.effects.bubbles(food.position, 3, 0.1);
+		if (this.sound) {
+			try {
+				tone(pentatonic(8 + Math.floor(Math.random() * 5)), {
+					instrument: 'xylophone',
+					gain: 0.08
+				});
+			} catch {
+				// Silence is fine.
+			}
+		}
+	}
+	bubbles(at: THREE.Vector3, count: number, spread?: number) {
+		this.effects.bubbles(at, count, spread);
+	}
+	sparkles(at: THREE.Vector3, count: number, kind?: 'star' | 'heart') {
+		this.effects.sparkles(at, count, kind);
+	}
+	ink(at: THREE.Vector3) {
+		this.effects.ink(at);
+	}
+
+	private dropFood(at: THREE.Vector3, count = 3) {
+		for (let i = 0; i < count; i++) {
+			this.food.push({
+				position: at
+					.clone()
+					.add(
+						new THREE.Vector3(
+							(Math.random() - 0.5) * 0.5,
+							(Math.random() - 0.5) * 0.3,
+							(Math.random() - 0.5) * 0.4
+						)
+					),
+				velocity: new THREE.Vector3(0, -0.2, 0),
+				age: 0,
+				eaten: false
+			});
+		}
+		if (this.food.length > 90) this.food.splice(0, this.food.length - 90);
+	}
+
+	private local(event: PointerEvent) {
+		const rect = this.renderer.domElement.getBoundingClientRect();
+		return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+	}
+
+	private pick(x: number, y: number) {
+		const rect = this.renderer.domElement.getBoundingClientRect();
+		this.raycaster.setFromCamera(
+			new THREE.Vector2((x / rect.width) * 2 - 1, -(y / rect.height) * 2 + 1),
+			this.camera
+		);
+		const hits = this.raycaster.intersectObjects(
+			this.creatures.filter((c) => c.mode === 'swim').map((c) => c.mesh),
+			false
+		);
+		const hit = hits[0];
+		return hit
+			? { creature: this.creatures.find((c) => c.mesh === hit.object)!, point: hit.point }
+			: undefined;
+	}
+
+	private down = (event: PointerEvent) => {
+		if (!this.ready) return;
+		try {
+			wake();
+		} catch {
+			// Silence is fine.
+		}
+		this.renderer.domElement.setPointerCapture?.(event.pointerId);
+		const { x, y } = this.local(event);
+		const hit = this.pick(x, y);
+		const world = this.worldAt(x, y);
+		const finger: Finger = {
+			id: event.pointerId,
+			mode: 'water',
+			x,
+			y,
+			startX: x,
+			startY: y,
+			world,
+			time: 0,
+			dropped: 1,
+			nextDrop: 0.35
+		};
+		if (hit) {
+			finger.mode = 'creature';
+			hit.creature.react(hit.point, this);
+			if (this.sound) this.safe(pop);
+		} else {
+			this.dropFood(world);
+			this.effects.ring(world);
+			this.effects.bubbles(world, 4, 0.2);
+			if (this.sound) this.safe(pop);
+		}
+		this.fingers.set(event.pointerId, finger);
+	};
+
+	private move = (event: PointerEvent) => {
+		const finger = this.fingers.get(event.pointerId);
+		if (!finger || finger.mode === 'creature') return;
+		const { x, y } = this.local(event);
+		const world = this.worldAt(x, y);
+		if (finger.mode === 'water' && Math.hypot(x - finger.startX, y - finger.startY) > 24)
+			finger.mode = 'drag';
+		if (finger.mode === 'drag') {
+			const delta = world.clone().sub(finger.world);
+			const force = delta.clone().multiplyScalar(6);
+			force.clampLength(0, 4);
+			for (const creature of this.creatures) {
+				const d = creature.position.distanceTo(world);
+				if (d < 2.6 && creature.mode === 'swim')
+					creature.nudge(force.clone().multiplyScalar(1 - d / 2.6));
+			}
+			if (delta.length() > 0.05 && Math.random() < 0.7) this.effects.bubbles(world, 1, 0.15);
+			this.ocean.current.x = THREE.MathUtils.clamp(this.ocean.current.x + delta.x * 0.8, -1.5, 1.5);
+			this.ocean.current.y = world.x;
+		}
+		finger.x = x;
+		finger.y = y;
+		finger.world = world;
+	};
+
+	private up = (event: PointerEvent) => {
+		this.fingers.delete(event.pointerId);
+	};
+
+	private safe(sound: () => void) {
+		try {
+			sound();
+		} catch {
+			// Silence is fine.
+		}
+	}
+
+	private resize() {
+		const width = Math.max(1, this.host.clientWidth);
+		const height = Math.max(1, this.host.clientHeight);
+		this.camera.aspect = width / height;
+		this.camera.updateProjectionMatrix();
+		// A big (4K) board needs no more than ~2560 pixels across: the difference doesn't show, and weaker
+		// graphics can't keep up.
+		const ratio = Math.min(this.pixelRatio, 2560 / width);
+		this.renderer.setPixelRatio(ratio);
+		this.renderer.setSize(width, height, false);
+		const tanHalf = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+		const pixelsPerUnit = (height * ratio) / (2 * tanHalf);
+		this.effects.setScale(pixelsPerUnit);
+		this.ocean.setView(tanHalf, this.camera.aspect, pixelsPerUnit);
+		this.ocean.layout((z) => this.halfWidth(z));
+	}
+
+	/** If the board can't keep up, lowers the resolution, and raises it again once it can. */
+	private adapt(dt: number) {
+		this.slow.time += dt;
+		this.slow.frames++;
+		if (this.slow.time < 2.5) return;
+		const average = this.slow.time / this.slow.frames;
+		let next = this.pixelRatio;
+		if (average > 1 / 40 && this.pixelRatio > 0.5) next = this.pixelRatio - 0.25;
+		else if (average < 1 / 58 && this.pixelRatio < this.maxPixelRatio)
+			next = Math.min(this.maxPixelRatio, this.pixelRatio + 0.25);
+		if (next !== this.pixelRatio) {
+			this.pixelRatio = next;
+			this.resize();
+		}
+		this.slow = { time: 0, frames: 0 };
+	}
+
+	private loop = (now: number) => {
+		if (this.disposed) return;
+		this.frame = requestAnimationFrame(this.loop);
+		const dt = Math.min(0.05, this.last ? (now - this.last) / 1000 : 0.016);
+		this.last = now;
+		this.step(dt);
+		this.renderer.render(this.scene, this.camera);
+		this.adapt(dt);
+	};
+
+	/** One step of the simulation (also for checks that run without rendering). */
+	step(dt: number) {
+		this.time += dt;
+		water.uTime.value = this.time;
+
+		for (const finger of this.fingers.values()) {
+			finger.time += dt;
+			if (finger.mode === 'water' && finger.time > finger.nextDrop && finger.dropped < 8) {
+				finger.nextDrop += 0.3;
+				finger.dropped++;
+				this.dropFood(finger.world, 1);
+			}
+		}
+
+		for (const pellet of this.food) {
+			pellet.age += dt;
+			if (pellet.position.y > -4.15) {
+				pellet.position.y -= 0.32 * dt;
+				pellet.position.x +=
+					Math.sin(this.time * 2 + pellet.age * 3 + pellet.position.z) * dt * 0.12;
+			}
+		}
+		for (let i = this.food.length - 1; i >= 0; i--) {
+			if (this.food[i].eaten || this.food[i].age > 11) this.food.splice(i, 1);
+		}
+
+		for (const creature of this.creatures) creature.update(dt, this);
+		for (let i = this.creatures.length - 1; i >= 0; i--) {
+			if (!this.creatures[i].dead) continue;
+			this.creatures[i].dispose();
+			this.creatures.splice(i, 1);
+		}
+		this.effects.update(dt, this.time, this.food);
+		this.ocean.update(dt);
+	}
+
+	dispose() {
+		this.disposed = true;
+		cancelAnimationFrame(this.frame);
+		this.resizeObserver.disconnect();
+		for (const creature of this.creatures) creature.dispose();
+		for (const shape of this.shapes.values()) shape.geometry.dispose();
+		this.ocean.dispose();
+		this.effects.dispose();
+		this.renderer.dispose();
+		this.renderer.domElement.remove();
+	}
+}
+
+export type { Species };

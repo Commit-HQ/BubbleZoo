@@ -1,0 +1,59 @@
+# Decisions
+
+Why BubbleZoo behaves the way it does. Each entry is a decision the code alone doesn't explain: a trade-off that was weighed, a simpler option that won, or a rule that shouldn't be quietly undone. Everything here describes the app as it is. The [architecture](architecture.md) says how it's built, and the [ADRs](adr/) record the larger choices.
+
+## Where it comes from
+
+- **A hotel's wall of fish, for any kindergarten.** Children in a hotel's kids' club coloured sea creatures on paper, put them in a box with a camera, and watched them swim on a projected wall. BubbleZoo brings the same moment to a kindergarten's smart board, or any screen with a camera, with nothing but a browser: no box, no projector, no server.
+- **From Commit's prototypes.** It began as "Akvarij" among the throwaway prototypes of ideas for sister apps, tried out in November 2026, and became BubbleZoo, a name for a place where drawings come alive: the sea is its first world, and others can follow.
+
+## For children first
+
+- **Hands make, the screen catches.** Like BubbleCam and BubbleTale, BubbleZoo has no drawing on the screen: children colour on paper, with crayons, at the table, and the screen only catches what they made. The sheet's outline is the trick that guarantees success: however a child colours, the result is a real fish with a real body.
+- **No button to press.** The camera finds a sheet by itself and snaps once it's held still, so the only thing a child does is hold the drawing up, which every child understands. A ring that fills says "nearly", and the creature flying out of the window says "done".
+- **The child's name, as written.** The line on the sheet is for a name, which swims above the creature in the child's own handwriting, cut out of the sheet as a picture. Nothing reads it, so a scribble, a symbol, or a grown-up's writing all work, and no name is ever text anywhere.
+- **Never an empty sea.** Seven creatures coloured by the computer swim when the sea opens, so the board invites children before the first drawing is done. Each child's drawing sends one of them away, so the children's creatures soon have the sea to themselves.
+- **Touches that always do something.** The water gets food, which the creatures race to; a finger dragged through it makes a current; a creature plays when touched. Nothing a child does on the board can break the sea or open anything, and any number of children can touch at once.
+- **Pictures, not words.** The sea's few words are for the grown-ups beside the children ("Show your drawing!", "Hold it still…"); a child needs none of them.
+
+## The sheets
+
+- **Printed sheets with markers in their corners** ([ADR 0002](adr/0002-a-sheet-that-names-itself.md)). They say which creature a sheet is and where it lies, so a sheet held at an angle, in a hand, in poor light, still becomes the creature it should.
+- **Six creatures to start with**: a fish, a dolphin, an octopus, a jellyfish, a turtle, and a seahorse, which move in six different ways. Each is drawn with a thick outline that a three-year-old can colour inside, and big areas without fine detail.
+- **A4, lying.** The paper every kindergarten has, and the shape of the screen the creature swims on.
+- **The grown-up chooses how many of each.** A group of twenty prints twenty sheets in one go, as many fish as the children want fish.
+- **The sheet speaks the page's language**: its title, the name's label, and three short steps ("Colour it. Show it. It swims!"), one under another, so a language with longer words still fits.
+
+## Catching a sheet
+
+- **Held still for 0.9 seconds.** Long enough that a sheet passing by isn't caught blurred, short enough for a child's patience. Two of four markers are enough, so a hand over a corner doesn't matter; with fewer, the porthole asks for "the whole sheet!".
+- **One catch for each showing.** After a snap, nothing is caught until no sheet has been seen for a second, so a child who keeps holding the sheet up doesn't send a school of copies.
+- **The paper comes out white.** A classroom's light is never even: the scan evens out the paper's colour across the sheet and makes the crayons a little stronger, as the eye sees them, so the creature looks like the drawing, not like a photo of it.
+- **A photo instead**, for a grown-up, when the camera can't see well: a sheet photographed with a phone becomes a creature the same way.
+- **The camera that faces the room** by default: a board's or a laptop's webcam, or a tablet's front camera. A grown-up chooses another in the settings, such as a document camera, and the device remembers it.
+
+## The sea
+
+- **One sea, about 30 drawings.** More would crowd the screen and slow a board's graphics; when the sea is full, the oldest drawing swims away as a new one arrives.
+- **Each kind moves its own way**: a fish wiggles and schools, a dolphin glides and flips, an octopus and a jellyfish pulse, a turtle paddles slowly, a seahorse bobs. Side-drawn creatures swim side-on, so the children always see the side they coloured; front-drawn ones always face them.
+- **A sea that keeps up with the board.** The renderer lowers its resolution when frames are slow and raises it when they're quick, and never draws more than 2560 pixels across, which no one can tell from a 4K board's full resolution at a classroom's distance.
+
+## Privacy
+
+- **Nothing is kept.** A drawing lives only in the open sea's memory: it isn't saved on the device, sent anywhere, or read, and closing the page empties the sea. That keeps BubbleZoo as simple to trust as it is to use, and it's the first thing to weigh again if teachers want the sea to last from one day to the next.
+- **The camera's picture is looked at, not recorded.** A few times a second a small copy of it is searched for markers, in a worker, on the device. Only a caught sheet's drawing and name are kept, in the page, as the creature.
+- **Settings stay on the device**: whether there are sounds, and which camera. There's no account to keep them in.
+
+## For grown-ups
+
+- **Settings behind a sum** from the times table, as in BubbleCam and BubbleTale, opened from a small cog in the corner opposite the porthole, so children at the board don't wander into them.
+- **The sheets open in a new tab.** The sea lives in its page, so leaving it would let its creatures go; printing happens beside it.
+- **Full screen and an awake screen.** A board shows the sea best without the browser's bars, which a grown-up turns on in the settings, and the sea keeps the screen from dimming while it's in view.
+- **Updates wait for the next opening.** A new version of the site never reloads an open sea; it comes the next time the sea is opened.
+
+## Not yet
+
+- **The sea doesn't last.** Closing the page or turning the board off empties it, and the next day starts with the sample creatures. Keeping it on the device, for a day or a week, is a choice to make with teachers.
+- **One world.** The sea is the first; a forest or a farm would bring its own creatures, with new species numbers, and its own scene.
+- **No video to take home.** A family can't yet get a clip of their child's creature swimming.
+- **Tried on computers, not yet on boards.** It has run with a fake camera in Chrome; a real smart board, its camera, and real children's sheets come next.

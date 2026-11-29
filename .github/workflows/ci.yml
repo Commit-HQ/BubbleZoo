@@ -1,0 +1,27 @@
+name: Validate
+on:
+  push:
+    branches: [main]
+  pull_request:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  # Validation only: needs no cloud credentials and never deploys.
+  validate:
+    runs-on: ubuntu-latest
+    env:
+      # Placeholder address; prerendered pages need one at build time (see .env.example). Its canonical and
+      # link-preview URLs point at the placeholder, so never publish this build.
+      PUBLIC_SITE_URL: https://bubblezoo.example.com
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run validate
+      - run: npx wrangler deploy --dry-run
