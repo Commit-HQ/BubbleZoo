@@ -108,7 +108,9 @@ export const hr: Messages = {
 			whole: 'Cijeli papir!',
 			snap: 'Škljoc!',
 			swims: 'Pliva!',
+			alive: 'Oživi!',
 			notFound: 'Na toj fotografiji nema bojanke.',
+			otherWorld: (world: string) => `Stvorenje s te bojanke živi u drugom svijetu: ${world}.`,
 			start: 'Upali kameru',
 			problems: {
 				denied:
@@ -131,6 +133,10 @@ export const hr: Messages = {
 		settings: {
 			title: 'Postavke',
 			language: 'Jezik',
+			world: {
+				title: 'Svijet',
+				hint: 'More ili neki drugi svijet sa svojim stvorenjima. Kad se svijet promijeni, stvorenja s ekrana odu.'
+			},
 			sounds: {
 				title: 'Zvukovi',
 				hint: 'Mjehurići gdje prst dotakne vodu, zvončići za novo stvorenje i škljocaj kamere.'

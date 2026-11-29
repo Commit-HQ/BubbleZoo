@@ -3,7 +3,7 @@
 // texture and name.
 
 import { extract, findPage, type Frame } from './scan.ts';
-import { species } from '#lib/sea/species.ts';
+import { speciesByIndex, speciesCount } from '#lib/worlds/index.ts';
 
 let canvas: OffscreenCanvas | undefined;
 
@@ -26,7 +26,9 @@ self.onmessage = (
 	const { type, id, image } = event.data;
 	try {
 		const frame = frameOf(image);
-		const found = findPage(frame, species.length);
+		const page = findPage(frame, speciesCount);
+		// A sheet of a species no world has, such as one from a newer version, isn't one of ours.
+		const found = page && speciesByIndex.has(page.speciesIndex) ? page : undefined;
 		if (type === 'detect') {
 			self.postMessage({
 				id,

@@ -23,6 +23,7 @@
 		t,
 		sounds,
 		camera,
+		notice,
 		onscanned,
 		oncameras
 	}: {
@@ -30,6 +31,8 @@
 		sounds: boolean;
 		/** The camera chosen in the settings, or null for the default one. */
 		camera: string | null;
+		/** PROTOTYPE: something the page says in place of the hint for a while. */
+		notice?: string;
 		/** A sheet was caught: its drawing, and the middle of the window, where the creature flies out from. */
 		onscanned: (scanned: Scanned, at: { x: number; y: number }) => void;
 		/** The device's cameras, once the browser lists them, and the one that's on. */
@@ -243,6 +246,6 @@
 			: 'text-xl sm:text-2xl'}"
 		aria-live="polite"
 	>
-		{notFound ? t.notFound : problem ? t.problems[problem] : hint}
+		{notice ? notice : notFound ? t.notFound : problem ? t.problems[problem] : hint}
 	</p>
 </section>

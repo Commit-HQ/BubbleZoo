@@ -9,7 +9,7 @@ import Delaunator from 'delaunator';
 import * as THREE from 'three';
 import type { Pt } from '#lib/paper/art.ts';
 import { ART, maskSvg } from '#lib/paper/sheet.ts';
-import type { Species } from './species.ts';
+import type { Figure as Species } from '#lib/worlds/types.ts';
 
 export type Shape = {
 	geometry: THREE.BufferGeometry;

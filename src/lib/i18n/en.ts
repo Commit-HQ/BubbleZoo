@@ -112,7 +112,11 @@ export const en = {
 			whole: 'The whole sheet!',
 			snap: 'Snap!',
 			swims: 'It swims!',
+			/** PROTOTYPE: what a land world's porthole and sheets say instead of "It swims!". */
+			alive: 'It’s alive!',
 			notFound: 'There’s no colouring sheet in that photo.',
+			/** PROTOTYPE: a sheet of a creature from another world than the one on the screen. */
+			otherWorld: (world: string) => `That sheet’s creature lives in another world: ${world}.`,
 			start: 'Turn on the camera',
 			problems: {
 				denied:
@@ -136,6 +140,11 @@ export const en = {
 		settings: {
 			title: 'Settings',
 			language: 'Language',
+			/** PROTOTYPE: choosing the world on the screen. */
+			world: {
+				title: 'World',
+				hint: 'The sea, or another world with creatures of its own. The creatures on the screen swim away when it changes.'
+			},
 			sounds: {
 				title: 'Sounds',
 				hint: 'Bubbles where a finger touches, bells for a new creature, and the camera’s click.'

@@ -1,0 +1,599 @@
+// PROTOTYPE (branch prototip/svjetovi). A land world on the whole screen of a smart board, built from its plain
+// description (src/lib/worlds): the scenery, the creatures, food, and many fingers at once. Touching the ground
+// or the sky drops food (holding drops more), dragging makes a wind, and touching a creature makes it play.
+// It works as the sea's Aquarium does, so the page can hold either.
+
+import * as THREE from 'three';
+import { audio, boing, growl, pentatonic, pop, tone, wake } from '#lib/media/sound.ts';
+import { buildShape, type Shape } from '#lib/sea/mesh.ts';
+import { fakeColouring, finish, mulberry, nameSprite, toTexture } from '#lib/sea/paint.ts';
+import type { LandSpecies, LandWorld, Reaction } from '#lib/worlds/types.ts';
+import { Critter, DEPTH, SPACE, type Field } from './critter.ts';
+import { Kind, Particles, type Food } from './particles.ts';
+import { GROUND, ground, hills, props, sky, water } from './scenery.ts';
+
+const FOV = 40;
+const CAMERA_Z = 14;
+const MAX_CREATURES = 30;
+const FOOD_Z = 0.5;
+
+/** A drawing that came from the camera (or was coloured by the computer). */
+export type Drawing = {
+	species: string;
+	/** The 1000 × 560 drawing area, in the colours from the paper. */
+	picture: HTMLCanvasElement;
+	/** The name as the child wrote it, if there is one. */
+	name?: HTMLCanvasElement;
+};
+
+type Finger = {
+	id: number;
+	mode: 'tap' | 'creature' | 'drag';
+	x: number;
+	y: number;
+	startX: number;
+	startY: number;
+	world: THREE.Vector3;
+	time: number;
+	dropped: number;
+	nextDrop: number;
+};
+
+const driftKinds = {
+	snow: Kind.Snow,
+	leaves: Kind.Leaf,
+	fireflies: Kind.Firefly,
+	stars: Kind.Star,
+	dust: Kind.Dust,
+	embers: Kind.Ember
+} as const;
+
+export class Stage implements Field {
+	readonly renderer: THREE.WebGLRenderer;
+	readonly scene = new THREE.Scene();
+	readonly camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 160);
+	readonly critters: Critter[] = [];
+	readonly food: Food[] = [];
+	readonly particles: Particles;
+	readonly ground: number | undefined;
+	readonly water: [number, number] | undefined;
+	time = 0;
+	sound = true;
+	private readonly fog: THREE.Color;
+	private readonly shapes = new Map<string, Shape>();
+	private readonly fingers = new Map<number, Finger>();
+	private readonly raycaster = new THREE.Raycaster();
+	private readonly waterMesh: THREE.Mesh | undefined;
+	private frame = 0;
+	private last = 0;
+	private ready = false;
+	private disposed = false;
+	private pixelRatio: number;
+	private readonly maxPixelRatio: number;
+	private slow = { time: 0, frames: 0 };
+	private readonly resizeObserver: ResizeObserver;
+	private readonly scenery = new THREE.Group();
+	private shake = 0;
+
+	constructor(
+		private readonly host: HTMLElement,
+		readonly world: LandWorld
+	) {
+		const { scene: config } = world;
+		this.renderer = new THREE.WebGLRenderer({
+			antialias: true,
+			powerPreference: 'high-performance'
+		});
+		this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+		this.maxPixelRatio = Math.min(window.devicePixelRatio || 1, 1.75);
+		this.pixelRatio = Math.min(this.maxPixelRatio, 1.5);
+		this.renderer.setPixelRatio(this.pixelRatio);
+		const canvas = this.renderer.domElement;
+		canvas.style.touchAction = 'none';
+		canvas.style.display = 'block';
+		canvas.style.width = '100%';
+		canvas.style.height = '100%';
+		host.appendChild(canvas);
+
+		this.ground = config.ground ? GROUND : undefined;
+		this.water = config.water
+			? [Math.min(config.water.from, config.water.to), Math.max(config.water.from, config.water.to)]
+			: undefined;
+		this.fog = new THREE.Color(config.fog);
+		this.scene.fog = new THREE.Fog(this.fog, 18, 60);
+		this.scene.background = sky(config.sky, Boolean(config.ground));
+		this.scene.add(
+			new THREE.HemisphereLight(config.light.ambient, config.ground?.far ?? '#202040', 1.6)
+		);
+		const sun = new THREE.DirectionalLight(config.light.colour, 1.6);
+		sun.position.set(...config.light.sun);
+		this.scene.add(sun);
+
+		if (this.ground === undefined) {
+			this.camera.position.set(0, 0, CAMERA_Z);
+			this.camera.lookAt(0, 0, 0);
+		} else {
+			this.camera.position.set(0, 1.0, CAMERA_Z);
+			this.camera.lookAt(0, -0.8, 0);
+		}
+		this.camera.aspect = Math.max(1, host.clientWidth) / Math.max(1, host.clientHeight);
+		this.camera.updateProjectionMatrix();
+
+		if (config.ground) this.scenery.add(ground(config.ground));
+		if (config.hills) this.scenery.add(hills(config.hills));
+		if (config.water) {
+			this.waterMesh = water(config.water, this.fog);
+			this.scenery.add(this.waterMesh);
+		}
+		this.scenery.add(
+			props(config.props, (z) => this.halfWidth(z), config.water, this.ground === undefined)
+		);
+		this.scene.add(this.scenery);
+
+		this.particles = new Particles(this.fog, 18, 50);
+		this.scene.add(this.particles.points);
+		this.seedDrift();
+
+		canvas.addEventListener('pointerdown', this.down);
+		canvas.addEventListener('pointermove', this.move);
+		canvas.addEventListener('pointerup', this.up);
+		canvas.addEventListener('pointercancel', this.up);
+		canvas.addEventListener('contextmenu', (event) => event.preventDefault());
+		this.resizeObserver = new ResizeObserver(() => this.resize());
+		this.resizeObserver.observe(host);
+		this.resize();
+		this.frame = requestAnimationFrame(this.loop);
+	}
+
+	/** Makes every species' body and lets a few creatures coloured by the computer play. */
+	async init(demo = 6) {
+		for (const species of this.world.species) {
+			this.shapes.set(species.id, await buildShape(species));
+			if (this.disposed) return;
+		}
+		this.ready = true;
+		const random = mulberry(Date.now() % 1000);
+		const list = this.world.species;
+		for (let i = 0; i < Math.min(demo, list.length * 2); i++) {
+			const species = list[i % list.length];
+			const shape = this.shapes.get(species.id)!;
+			const picture = await fakeColouring(species, shape, Math.floor(random() * 1e6));
+			if (this.disposed) return;
+			const critter = this.make(species, toTexture(finish(picture, shape)), { demo: true });
+			const z = DEPTH[0] + random() * (DEPTH[1] - DEPTH[0] - 1);
+			critter.place(
+				new THREE.Vector3((random() * 2 - 1) * this.halfWidth(z) * 0.7, (random() - 0.5) * 4, z),
+				this
+			);
+			this.adopt(critter);
+		}
+	}
+
+	get isReady() {
+		return this.ready;
+	}
+
+	private make(
+		species: LandSpecies,
+		texture: THREE.Texture,
+		options: { demo?: boolean; name?: THREE.Sprite }
+	) {
+		const critter = new Critter(species, this.shapes.get(species.id)!, texture, options);
+		const u = critter.material.uniforms;
+		const { light } = this.world.scene;
+		u.uSun.value.set(...light.sun).normalize();
+		u.uSunColour.value.set(light.colour);
+		u.uAmbient.value.set(light.ambient).multiplyScalar(0.75);
+		u.uFog.value.copy(this.fog);
+		return critter;
+	}
+
+	/** Half the width of the visible world at depth z. */
+	halfWidth(z: number) {
+		return (CAMERA_Z - z) * Math.tan(THREE.MathUtils.degToRad(FOV / 2)) * this.camera.aspect;
+	}
+
+	/** The point under a spot of the screen (px from the canvas' corner): on the ground, or at depth z. */
+	worldAt(x: number, y: number, z = FOOD_Z) {
+		const rect = this.renderer.domElement.getBoundingClientRect();
+		const ndc = new THREE.Vector2((x / rect.width) * 2 - 1, -(y / rect.height) * 2 + 1);
+		this.raycaster.setFromCamera(ndc, this.camera);
+		const { origin, direction } = this.raycaster.ray;
+		if (this.ground !== undefined && direction.y < 0) {
+			const t = (this.ground + 0.1 - origin.y) / direction.y;
+			const hit = origin.clone().addScaledVector(direction, t);
+			if (hit.z > DEPTH[0] - 1 && hit.z < DEPTH[1] + 1.5) return hit;
+		}
+		const t = (z - origin.z) / direction.z;
+		return origin.clone().addScaledVector(direction, t);
+	}
+
+	/** A new drawing from the paper: it flies out of a spot on the screen (the camera's porthole) and plays. */
+	add(drawing: Drawing, from?: { x: number; y: number }) {
+		const species = this.world.species.find((s) => s.id === drawing.species);
+		const shape = species && this.shapes.get(species.id);
+		if (!species || !shape) return false;
+		const name = drawing.name ? nameSprite(drawing.name) : undefined;
+		if (name) this.scene.add(name);
+		const critter = this.make(species, toTexture(finish(drawing.picture, shape)), { name });
+		const rect = this.renderer.domElement.getBoundingClientRect();
+		const start = this.worldAt(from?.x ?? rect.width * 0.12, from?.y ?? rect.height * 0.85, 4);
+		critter.enter(start);
+		this.adopt(critter);
+		this.makeRoom();
+		this.chime();
+		return true;
+	}
+
+	private adopt(critter: Critter) {
+		this.critters.push(critter);
+		this.scene.add(critter.group, critter.shadow);
+	}
+
+	/** A child's drawing sends one sample creature away; when the world is full, the oldest goes. */
+	private makeRoom() {
+		const staying = this.critters.filter((c) => c.mode !== 'leave');
+		const demo = staying.find((c) => c.options.demo);
+		if (demo) demo.leave();
+		else if (staying.length > MAX_CREATURES) staying[0].leave();
+	}
+
+	private safe(sound: () => void) {
+		if (!this.sound) return;
+		try {
+			sound();
+		} catch {
+			// Silence is fine.
+		}
+	}
+
+	private chime() {
+		this.safe(() => {
+			const now = audio().currentTime;
+			[0, 2, 4, 7].forEach((step, i) =>
+				tone(pentatonic(step + 5), { instrument: 'bell', when: now + i * 0.11, gain: 0.12 })
+			);
+		});
+	}
+
+	// Field: what the creatures ask of the world.
+	eat(food: Food, critter: Critter) {
+		food.eaten = true;
+		this.particles.burst(Kind.Sparkle, food.position, ['#fff6b0', '#ffffff'], 4, {
+			size: 0.25,
+			life: 0.7
+		});
+		void critter;
+		this.safe(() =>
+			tone(pentatonic(8 + Math.floor(Math.random() * 5)), { instrument: 'xylophone', gain: 0.08 })
+		);
+	}
+
+	played(critter: Critter, reaction: Reaction) {
+		const at = critter.position;
+		this.burst(at, reaction === 'grow' ? 26 : 12);
+		if (reaction === 'glow')
+			this.particles.burst(Kind.Sparkle, at, ['#fff6b0', '#9fe8ff'], 14, { size: 0.3 });
+		if (reaction === 'spin' || reaction === 'wiggle')
+			this.particles.burst(Kind.Heart, at, ['#ff6fb1', '#ff8fa3'], 6, { size: 0.32, speed: 1 });
+		if (reaction === 'roar') {
+			this.shake = 0.6;
+			this.safe(growl);
+		} else if (reaction === 'jump' || reaction === 'flip' || reaction === 'roll') this.safe(boing);
+		else if (reaction !== 'grow') this.safe(pop);
+	}
+
+	/** What bursts where something happens: snow, leaves, sparkles, a ring on the water, or dust. */
+	private burst(at: THREE.Vector3, count: number) {
+		const { burst } = this.world.touch;
+		const p = this.particles;
+		if (burst === 'snow')
+			p.burst(Kind.Puff, at, ['#ffffff', '#e8f4ff'], count, {
+				size: 0.45,
+				speed: 1.4,
+				gravity: 0.8
+			});
+		if (burst === 'leaves')
+			p.burst(Kind.Leaf, at, ['#e8a33d', '#d9552b', '#9bc53d'], count, {
+				size: 0.35,
+				gravity: 0.9
+			});
+		if (burst === 'sparkles')
+			p.burst(Kind.Sparkle, at, ['#fff6b0', '#9fe8ff', '#ffb3f0'], count, { size: 0.3 });
+		if (burst === 'dust')
+			p.burst(Kind.Puff, at, ['#c8a879', '#a88a5f'], count, {
+				size: 0.5,
+				speed: 1.1,
+				gravity: 0.4
+			});
+		if (burst === 'ripple') {
+			p.ring(at);
+			p.burst(Kind.Puff, at, ['#d8f3ff'], Math.ceil(count / 2), {
+				size: 0.25,
+				speed: 1.2,
+				gravity: 2
+			});
+		}
+	}
+
+	private dropFood(at: THREE.Vector3, count = 3) {
+		const { food } = this.world.touch;
+		const kind =
+			food.look === 'carrot'
+				? Kind.Carrot
+				: food.look === 'leaf'
+					? Kind.Leaf
+					: food.look === 'star'
+						? Kind.Sparkle
+						: Kind.Pellet;
+		for (let i = 0; i < count; i++) {
+			this.food.push({
+				position: at
+					.clone()
+					.add(
+						new THREE.Vector3(
+							(Math.random() - 0.5) * 0.6,
+							Math.random() * 0.3,
+							(Math.random() - 0.5) * 0.4
+						)
+					),
+				velocity: new THREE.Vector3((Math.random() - 0.5) * 0.4, 0.6 + Math.random() * 0.6, 0),
+				age: 0,
+				eaten: false,
+				landed: false,
+				colour: new THREE.Color(food.colours[i % food.colours.length]),
+				kind
+			});
+		}
+		if (this.food.length > 60) this.food.splice(0, this.food.length - 60);
+	}
+
+	private seedDrift() {
+		const drift = this.world.scene.drift;
+		if (!drift) return;
+		const kind = driftKinds[drift.kind];
+		for (let i = 0; i < drift.count; i++) {
+			const z = -12 + Math.random() * 15;
+			const [low, high] = this.airBand();
+			const position = new THREE.Vector3(
+				(Math.random() * 2 - 1) * this.halfWidth(z),
+				low + Math.random() * (high - low),
+				z
+			);
+			this.particles.add(kind, position, drift.colours[i % drift.colours.length], {
+				ambient: true,
+				size:
+					drift.kind === 'stars'
+						? 0.12 + Math.random() * 0.12
+						: drift.kind === 'leaves'
+							? 0.3
+							: drift.kind === 'snow'
+								? 0.14 + Math.random() * 0.1
+								: 0.16,
+				velocity: new THREE.Vector3(
+					0,
+					drift.kind === 'snow'
+						? -0.5
+						: drift.kind === 'leaves'
+							? -0.4
+							: drift.kind === 'embers'
+								? 0.5
+								: 0,
+					0
+				),
+				drag: 0,
+				sway:
+					drift.kind === 'snow' || drift.kind === 'leaves'
+						? 0.4
+						: drift.kind === 'fireflies'
+							? 0.3
+							: 0
+			});
+		}
+	}
+
+	/** The heights the air's small things fill: above the ground, or all of space's screen. */
+	private airBand(): [number, number] {
+		return this.ground === undefined ? [-7, 7] : [GROUND - 0.2, 7];
+	}
+
+	/** Air that left the screen comes back: snow and leaves at the top, embers at the bottom, the rest across. */
+	private keepDrift() {
+		const [low, high] = this.airBand();
+		for (const p of this.particles.ambient) {
+			const half = this.halfWidth(p.position.z) + 1;
+			if (p.position.y < low) p.position.y = high - Math.random() * 0.5;
+			if (p.position.y > high + 0.5) p.position.y = low;
+			if (p.position.x > half) p.position.x = -half;
+			if (p.position.x < -half) p.position.x = half;
+		}
+	}
+
+	private local(event: PointerEvent) {
+		const rect = this.renderer.domElement.getBoundingClientRect();
+		return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+	}
+
+	private pick(x: number, y: number) {
+		const rect = this.renderer.domElement.getBoundingClientRect();
+		this.raycaster.setFromCamera(
+			new THREE.Vector2((x / rect.width) * 2 - 1, -(y / rect.height) * 2 + 1),
+			this.camera
+		);
+		const hits = this.raycaster.intersectObjects(
+			this.critters.filter((c) => c.mode === 'live').map((c) => c.mesh),
+			false
+		);
+		const hit = hits[0];
+		return hit
+			? { critter: this.critters.find((c) => c.mesh === hit.object)!, point: hit.point }
+			: undefined;
+	}
+
+	private down = (event: PointerEvent) => {
+		if (!this.ready) return;
+		wake();
+		this.renderer.domElement.setPointerCapture?.(event.pointerId);
+		const { x, y } = this.local(event);
+		const hit = this.pick(x, y);
+		const world = this.worldAt(x, y);
+		const finger: Finger = {
+			id: event.pointerId,
+			mode: 'tap',
+			x,
+			y,
+			startX: x,
+			startY: y,
+			world,
+			time: 0,
+			dropped: 1,
+			nextDrop: 0.35
+		};
+		if (hit) {
+			finger.mode = 'creature';
+			hit.critter.react(hit.point, this);
+		} else {
+			this.dropFood(world);
+			this.burst(world, 6);
+			this.safe(pop);
+		}
+		this.fingers.set(event.pointerId, finger);
+	};
+
+	private move = (event: PointerEvent) => {
+		const finger = this.fingers.get(event.pointerId);
+		if (!finger || finger.mode === 'creature') return;
+		const { x, y } = this.local(event);
+		const world = this.worldAt(x, y);
+		if (finger.mode === 'tap' && Math.hypot(x - finger.startX, y - finger.startY) > 24)
+			finger.mode = 'drag';
+		if (finger.mode === 'drag') {
+			const delta = world.clone().sub(finger.world);
+			const force = delta.clone().multiplyScalar(6).clampLength(0, 4);
+			for (const critter of this.critters) {
+				const d = critter.position.distanceTo(world);
+				if (d < 2.6 && critter.mode === 'live')
+					critter.nudge(force.clone().multiplyScalar(1 - d / 2.6));
+			}
+			this.particles.wind.x = THREE.MathUtils.clamp(this.particles.wind.x + delta.x * 1.5, -4, 4);
+		}
+		finger.x = x;
+		finger.y = y;
+		finger.world = world;
+	};
+
+	private up = (event: PointerEvent) => {
+		this.fingers.delete(event.pointerId);
+	};
+
+	private resize() {
+		const width = Math.max(1, this.host.clientWidth);
+		const height = Math.max(1, this.host.clientHeight);
+		this.camera.aspect = width / height;
+		this.camera.updateProjectionMatrix();
+		// A big (4K) board needs no more than about 2560 pixels across: no one can see the difference, and weaker
+		// graphics couldn't keep up.
+		const ratio = Math.min(this.pixelRatio, 2560 / width);
+		this.renderer.setPixelRatio(ratio);
+		this.renderer.setSize(width, height, false);
+		const tanHalf = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+		this.particles.setScale((height * ratio) / (2 * tanHalf));
+	}
+
+	/** Lowers the resolution when the board can't keep up, and raises it again when it can. */
+	private adapt(dt: number) {
+		this.slow.time += dt;
+		this.slow.frames++;
+		if (this.slow.time < 2.5) return;
+		const average = this.slow.time / this.slow.frames;
+		let next = this.pixelRatio;
+		if (average > 1 / 40 && this.pixelRatio > 0.5) next = this.pixelRatio - 0.25;
+		else if (average < 1 / 58 && this.pixelRatio < this.maxPixelRatio)
+			next = Math.min(this.maxPixelRatio, this.pixelRatio + 0.25);
+		if (next !== this.pixelRatio) {
+			this.pixelRatio = next;
+			this.resize();
+		}
+		this.slow = { time: 0, frames: 0 };
+	}
+
+	private loop = (now: number) => {
+		if (this.disposed) return;
+		this.frame = requestAnimationFrame(this.loop);
+		const dt = Math.min(0.05, this.last ? (now - this.last) / 1000 : 0.016);
+		this.last = now;
+		this.step(dt);
+		this.renderer.render(this.scene, this.camera);
+		this.adapt(dt);
+	};
+
+	/** One step of the world (also for checks without drawing). */
+	step(dt: number) {
+		this.time += dt;
+		if (this.waterMesh)
+			(this.waterMesh.material as THREE.ShaderMaterial).uniforms.uTime.value = this.time;
+		for (const finger of this.fingers.values()) {
+			finger.time += dt;
+			if (finger.mode === 'tap' && finger.time > finger.nextDrop && finger.dropped < 8) {
+				finger.nextDrop += 0.3;
+				finger.dropped++;
+				this.dropFood(finger.world, 1);
+			}
+		}
+		const floor = this.ground;
+		for (const pellet of this.food) {
+			pellet.age += dt;
+			if (floor === undefined) {
+				// In space, food floats and slowly stops.
+				pellet.velocity.multiplyScalar(Math.exp(-dt * 1.5));
+				pellet.position.addScaledVector(pellet.velocity, dt * 0.4);
+				pellet.landed = true;
+			} else if (!pellet.landed) {
+				pellet.velocity.y -= 5 * dt;
+				pellet.position.addScaledVector(pellet.velocity, dt);
+				if (pellet.position.y <= floor + 0.12) {
+					pellet.position.y = floor + 0.12;
+					pellet.landed = true;
+				}
+			}
+		}
+		for (let i = this.food.length - 1; i >= 0; i--)
+			if (this.food[i].eaten || this.food[i].age > 15) this.food.splice(i, 1);
+		for (const critter of this.critters) critter.update(dt, this);
+		for (let i = this.critters.length - 1; i >= 0; i--) {
+			if (!this.critters[i].dead) continue;
+			this.critters[i].dispose();
+			this.critters.splice(i, 1);
+		}
+		this.particles.wind.multiplyScalar(Math.exp(-dt * 0.8));
+		this.particles.update(dt, this.time, this.food);
+		this.keepDrift();
+		// A roar shakes the world for a moment.
+		this.shake = Math.max(0, this.shake - dt);
+		this.scenery.position.set(
+			Math.sin(this.time * 70) * 0.06 * this.shake,
+			Math.cos(this.time * 55) * 0.04 * this.shake,
+			0
+		);
+		void SPACE;
+	}
+
+	dispose() {
+		this.disposed = true;
+		cancelAnimationFrame(this.frame);
+		this.resizeObserver.disconnect();
+		for (const critter of this.critters) critter.dispose();
+		for (const shape of this.shapes.values()) shape.geometry.dispose();
+		this.particles.dispose();
+		this.scene.traverse((object) => {
+			if (object instanceof THREE.Mesh) {
+				object.geometry.dispose();
+				const material = object.material as THREE.Material | THREE.Material[];
+				for (const m of Array.isArray(material) ? material : [material]) m.dispose();
+			}
+		});
+		(this.scene.background as THREE.Texture | null)?.dispose();
+		this.renderer.dispose();
+		this.renderer.domElement.remove();
+	}
+}

@@ -4,16 +4,16 @@
 
 import type { Pt } from './art.ts';
 import type { Frame } from './scan.ts';
-import { species, type SpeciesId } from '#lib/sea/species.ts';
+import { speciesByIndex } from '#lib/worlds/index.ts';
 
 export type ScanState =
 	| { kind: 'searching' }
 	| { kind: 'holding'; quad: Pt[]; progress: number; markers: number }
 	| { kind: 'capturing'; quad: Pt[] }
-	| { kind: 'done'; species: SpeciesId; thumbnail: string }
+	| { kind: 'done'; species: string; thumbnail: string }
 	| { kind: 'remove' };
 
-export type Scanned = { species: SpeciesId; picture: HTMLCanvasElement; name?: HTMLCanvasElement };
+export type Scanned = { species: string; picture: HTMLCanvasElement; name?: HTMLCanvasElement };
 
 type Reply =
 	| { id: number; found?: { speciesIndex: number; markers: number; quad: Pt[] } }
@@ -173,7 +173,8 @@ export class Scanner {
 
 	private async finish(reply: Reply) {
 		if (!('picture' in reply)) return false;
-		const id = species[reply.speciesIndex].id;
+		const id = speciesByIndex.get(reply.speciesIndex)?.id;
+		if (!id) return false;
 		const picture = canvasOf(reply.picture);
 		const name = reply.name ? canvasOf(reply.name) : undefined;
 		const thumbnail = await thumbnailOf(picture);

@@ -1,14 +1,18 @@
 // What a grown-up sets for the sea, kept on the device. The settings' dialog asks a sum before it shows them
 // (gate.ts). They're read when the sea opens and kept the moment they change.
 
+import { isWorld, type WorldId } from '#lib/worlds/index.ts';
+
 export type Settings = {
 	/** Whether the sea makes its sounds: bubbles, bells, food eaten, and the camera's click. */
 	sounds: boolean;
 	/** The camera chosen in the settings, by the browser's ID for it, or none for the default one. */
 	camera: string | null;
+	/** PROTOTYPE: the world on the screen, the sea or another. */
+	world: WorldId;
 };
 
-export const defaults: Settings = { sounds: true, camera: null };
+export const defaults: Settings = { sounds: true, camera: null, world: 'sea' };
 
 /** Where the device keeps them. */
 const key = 'bubblezoo:settings';
@@ -27,7 +31,8 @@ export function readSettings(kept: string | null): Settings {
 		camera:
 			typeof found.camera === 'string' && found.camera.length > 0 && found.camera.length < 512
 				? found.camera
-				: defaults.camera
+				: defaults.camera,
+		world: isWorld(found.world) ? found.world : defaults.world
 	};
 }
 

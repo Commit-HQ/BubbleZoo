@@ -6,6 +6,7 @@
 	import { locales, messages, type Locale } from '#lib/i18n/index.ts';
 	import type { Camera } from '#lib/media/camera.ts';
 	import { localizedPath, sheetsPath } from '#lib/paths.ts';
+	import { isWorld, worlds } from '#lib/worlds/index.ts';
 	import Choice from './Choice.svelte';
 	import Gate from './Gate.svelte';
 	import type { Settings } from './settings.ts';
@@ -103,6 +104,23 @@
 				value={locale}
 				onchange={speak}
 			/>
+			<!-- PROTOTYPE: the world on the screen. -->
+			<label class="grid gap-2">
+				<span class="font-display text-xl font-semibold">{t.settings.world.title}</span>
+				<select
+					class="min-h-12 rounded-2xl bg-ink/5 px-3 font-semibold ring-1 ring-ink/15 focus-visible:ring-2 focus-visible:ring-accent"
+					value={settings.world}
+					onchange={(event) => {
+						const world = event.currentTarget.value;
+						if (isWorld(world)) onchange({ ...settings, world });
+					}}
+				>
+					{#each worlds as world (world.id)}
+						<option value={world.id}>{world.emoji} {world.copy[locale].name}</option>
+					{/each}
+				</select>
+				<span class="text-sm text-muted">{t.settings.world.hint}</span>
+			</label>
 			<Switch
 				title={t.settings.sounds.title}
 				hint={t.settings.sounds.hint}
@@ -139,7 +157,7 @@
 				<p class="text-sm text-muted">{t.settings.sheets.hint}</p>
 				<a
 					class="{softButton} justify-self-start"
-					href={sheetsPath(locale)}
+					href={`${sheetsPath(locale)}?world=${settings.world}`}
 					target="_blank"
 					rel="noopener"
 				>

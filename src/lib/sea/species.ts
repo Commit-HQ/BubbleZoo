@@ -4,38 +4,14 @@
 // on the sheets, come from the interface copy in `src/lib/i18n`.
 
 import { blob, circle, line, mirror, poly, tube, tubeRings, type Pt } from '#lib/paper/art.ts';
+import type { Figure } from '#lib/worlds/types.ts';
 
 export type SpeciesId = 'fish' | 'dolphin' | 'octopus' | 'jellyfish' | 'turtle' | 'seahorse';
 
-export type Eye = { x: number; y: number; r: number };
+export type { Eye } from '#lib/worlds/types.ts';
 
-export type Species = {
-	id: SpeciesId;
-	/**
-	 * The species' number: the markers on its sheet have the ids 4·index … 4·index + 3. Printed sheets carry it,
-	 * so it never changes, and a new species takes the next one (docs/adr/0002-a-sheet-that-names-itself.md).
-	 */
-	index: number;
-	/** A side view swims head first and turns round; a front view always faces the children. */
-	view: 'side' | 'front';
-	/** The union of these shapes is the creature's outline. */
-	shapes: string[];
-	/** Lines inside the outline: stripes, gills, scutes, a smile. */
-	details: string[];
-	eyes: Eye[];
-	/** Where the mouth is, for feeding (drawing units). */
-	mouth: Pt;
-	/** Its size in the sea: the body's longer side, in scene units. */
-	size: number;
-	/** How inflated the body is, from 0 (flat paper) to 1 (round as a balloon). */
-	thickness: number;
-	/** Cruising speed, in scene units per second. */
-	speed: number;
-	/** The heights it likes to swim at: 0 is the bottom, 1 the surface. */
-	zone: [number, number];
-	/** Points, or heights, for moving parts in the shader, such as the root of a fin (drawing units). */
-	rig: Record<string, Pt | number>;
-};
+/** A sea creature: a drawing, with what the sea's engine needs to move it (src/lib/sea/creature.ts). */
+export type Species = Figure & { id: SpeciesId };
 
 // Fish: a chubby little tropical fish with stripes, facing right.
 const fishTail: Pt[] = [

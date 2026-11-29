@@ -12,7 +12,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { messages } from '../src/lib/i18n/index.ts';
 import { pageSvg } from '../src/lib/paper/sheet.ts';
-import { speciesById } from '../src/lib/sea/species.ts';
+import { speciesById, speciesName } from '../src/lib/worlds/index.ts';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const out = join(root, 'fake-camera');
@@ -42,6 +42,23 @@ const colourings = {
 	}
 };
 
+// Any other species gets crayons from a box, part by part, and a name from a list, by its number.
+const crayons = [
+	'#ff8a3d',
+	'#2f7de1',
+	'#ffd84a',
+	'#e83a8a',
+	'#5fd8b0',
+	'#a05cff',
+	'#ff5a5f',
+	'#6fd36f'
+];
+const names = ['Ema', 'Jan', 'Lea', 'Noa', 'Ivan', 'Lana', 'Marko', 'Nika'];
+function colouringOf(species) {
+	const fills = species.shapes.map((_, i) => crayons[(species.index * 3 + i) % crayons.length]);
+	return { fills, name: names[species.index % names.length] };
+}
+
 const run = (command, args) =>
 	execFileSync(command, args, { stdio: ['ignore', 'ignore', 'inherit'] });
 const size = ['-size', '1280x720'];
@@ -60,11 +77,11 @@ const empty = join(out, 'table.png');
 run('magick', [...size, ...table, ...lamp, empty]);
 
 for (const id of chosen.length ? chosen : ['fish', 'octopus']) {
-	const species = speciesById[id];
+	const species = speciesById.get(id);
 	if (!species)
-		throw new Error(`No species "${id}". There are: ${Object.keys(colourings).join(', ')}.`);
+		throw new Error(`No species "${id}". There are: ${[...speciesById.keys()].join(', ')}.`);
 	const words = {
-		title: t.species[id],
+		title: speciesName(language === 'en' ? 'en' : 'hr', id),
 		name: t.app.sheets.name,
 		steps: t.app.sheets.steps,
 		footer: 'BubbleZoo'
@@ -72,7 +89,7 @@ for (const id of chosen.length ? chosen : ['fish', 'octopus']) {
 	const svg = join(out, `${id}.svg`);
 	const paper = join(out, `${id}-paper.png`);
 	const photo = join(out, `${id}.png`);
-	writeFileSync(svg, pageSvg(species, words, colourings[id]));
+	writeFileSync(svg, pageSvg(species, words, colourings[id] ?? colouringOf(species)));
 	run('rsvg-convert', ['-w', '1600', svg, '-o', paper]);
 	// The sheet at an angle on the table, warm light from one side and darker corners, a little soft, as from a
 	// webcam.

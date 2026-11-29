@@ -126,3 +126,55 @@ export function pop() {
 		// Silence is fine.
 	}
 }
+
+/** A big creature's roar: a low, rough note that rises and falls, for the dinosaurs. */
+export function growl() {
+	try {
+		const output = audio();
+		const start = output.currentTime;
+		const oscillator = output.createOscillator();
+		oscillator.type = 'sawtooth';
+		oscillator.frequency.setValueAtTime(70, start);
+		oscillator.frequency.linearRampToValueAtTime(120, start + 0.25);
+		oscillator.frequency.linearRampToValueAtTime(55, start + 0.9);
+		const wobble = output.createOscillator();
+		wobble.frequency.value = 28;
+		const depth = output.createGain();
+		depth.gain.value = 14;
+		wobble.connect(depth).connect(oscillator.frequency);
+		const filter = output.createBiquadFilter();
+		filter.type = 'lowpass';
+		filter.frequency.value = 700;
+		const volume = output.createGain();
+		volume.gain.setValueAtTime(0.0001, start);
+		volume.gain.exponentialRampToValueAtTime(0.3, start + 0.08);
+		volume.gain.exponentialRampToValueAtTime(0.0001, start + 1.0);
+		oscillator.connect(filter).connect(volume).connect(output.destination);
+		for (const source of [oscillator, wobble]) {
+			source.start(start);
+			source.stop(start + 1.05);
+		}
+	} catch {
+		// Silence is fine.
+	}
+}
+
+/** A hop's boing: a quick note that bends up. */
+export function boing() {
+	try {
+		const output = audio();
+		const start = output.currentTime;
+		const oscillator = output.createOscillator();
+		oscillator.type = 'triangle';
+		oscillator.frequency.setValueAtTime(220, start);
+		oscillator.frequency.exponentialRampToValueAtTime(660, start + 0.18);
+		const volume = output.createGain();
+		volume.gain.setValueAtTime(0.2, start);
+		volume.gain.exponentialRampToValueAtTime(0.0001, start + 0.25);
+		oscillator.connect(volume).connect(output.destination);
+		oscillator.start(start);
+		oscillator.stop(start + 0.26);
+	} catch {
+		// Silence is fine.
+	}
+}

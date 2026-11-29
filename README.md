@@ -21,6 +21,8 @@ Children colour a sea creature on a printed sheet, with crayons, at the table. T
 
 BubbleZoo is a sister of [BubbleBoard](https://github.com/Commit-HQ/BubbleBoard), [BubbleCam](https://github.com/Commit-HQ/BubbleCam), and BubbleTale, made for kindergartens and their smart boards, and for any screen with a camera. The sea is its first world. No sign-ups, no ads, no tracking, and nothing ever leaves the device.
 
+> **On this branch, `prototip/svjetovi`:** five more worlds beside the sea, as prototypes: winter, the Kopački rit wetland, space, the forest, and dinosaurs. See [docs/worlds.md](docs/worlds.md).
+
 ## What it does
 
 - 🖍️ **Colouring on paper, not on the screen.** Six sea creatures to print, one on each A4 sheet: a fish, a dolphin, an octopus, a jellyfish, a turtle, and a seahorse.

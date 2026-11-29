@@ -1,0 +1,809 @@
+// PROTOTYPE (branch prototip/svjetovi). One creature in a land world: the same inflated body as in the sea,
+// with the child's drawing as its texture, moved by its species' `motion`: legs that swing as it walks, a body
+// that squashes as it hops, wings that flap, a tail that wags, a head that nods. Its behaviour: wandering,
+// going for food, playing when touched, a new drawing's entrance, and leaving.
+
+import * as THREE from 'three';
+import type { Shape } from '#lib/sea/mesh.ts';
+import type { LandSpecies, Reaction } from '#lib/worlds/types.ts';
+import type { Food, Particles } from './particles.ts';
+
+const vertexShader = /* glsl */ `
+uniform float uInflate;
+uniform vec2 uCentre;
+uniform float uFeet;
+uniform float uSquash;
+uniform float uFront;
+uniform float uLegs;
+uniform float uSplit;
+uniform float uStep;
+uniform float uStride;
+uniform vec3 uWings;
+uniform float uFlap;
+uniform vec3 uWing;
+uniform vec4 uTail;
+uniform float uWag;
+uniform float uWagAmp;
+uniform vec4 uHead;
+uniform float uNod;
+
+varying vec2 vUv;
+varying vec3 vNormal;
+varying vec3 vWorld;
+
+vec3 rotateZ(vec3 p, vec2 centre, float angle) {
+	vec2 d = p.xy - centre;
+	float s = sin(angle);
+	float c = cos(angle);
+	return vec3(centre + vec2(c * d.x - s * d.y, s * d.x + c * d.y), p.z);
+}
+
+vec3 deform(vec3 p) {
+	p.z *= uInflate;
+	// Legs: below the leg line, the front and back halves (or, seen from the front, left and right) step in turn,
+	// more towards the feet.
+	if (uLegs > -9.0) {
+		float k = clamp((uLegs - p.y) / max(0.001, uLegs - uFeet), 0.0, 1.0);
+		// Softly across the split, so a part that straddles it bends instead of tearing.
+		float side = smoothstep(uSplit - 0.03, uSplit + 0.03, p.x) * 2.0 - 1.0;
+		float swing = sin(uStep + side * 1.5708);
+		p.x += mix(swing * uStride * k, 0.0, uFront);
+		p.y += max(0.0, mix(-swing, swing * side, uFront)) * uStride * 0.6 * k;
+	}
+	// Wings seen from the front: beyond each root, the wing turns up and down around it.
+	if (uWings.z > 0.5) {
+		if (p.x < uWings.x) p = rotateZ(p, vec2(uWings.x, uCentre.y), -uFlap * smoothstep(0.0, 0.05, uWings.x - p.x));
+		if (p.x > uWings.y) p = rotateZ(p, vec2(uWings.y, uCentre.y), uFlap * smoothstep(0.0, 0.05, p.x - uWings.y));
+		p.z += abs(sin(uFlap)) * 0.06 * smoothstep(0.0, 0.2, abs(p.x - uCentre.x) - (uWings.y - uWings.x) * 0.5);
+	}
+	// A wing seen from the side: the part above its root turns around it.
+	if (uWing.z > 0.5) {
+		float w = smoothstep(uWing.y - 0.02, uWing.y + 0.06, p.y) * (1.0 - smoothstep(0.25, 0.45, abs(p.x - uWing.x)));
+		p = rotateZ(p, uWing.xy, uFlap * w);
+	}
+	// A tail: beyond its root, away from the head, it wags, more towards its tip.
+	if (uTail.w > 0.0) {
+		float k = clamp((p.x - uTail.x) * uTail.z / uTail.w, 0.0, 1.0);
+		// Legs below the leg line stay out of it.
+		if (uLegs > -9.0) k *= smoothstep(uLegs - 0.03, uLegs + 0.03, p.y);
+		p = rotateZ(p, uTail.xy, sin(uWag) * 0.35 * uWagAmp * k * k);
+	}
+	// A head: beyond the neck, towards the head, it nods.
+	if (uHead.w > 0.0) {
+		float k = clamp((p.x - uHead.x) * uHead.z / uHead.w, 0.0, 1.0);
+		if (uLegs > -9.0) k *= smoothstep(uLegs - 0.03, uLegs + 0.03, p.y);
+		p = rotateZ(p, uHead.xy, uNod * k);
+	}
+	// Squash and stretch about the feet, as it lands from a hop or gets ready for one.
+	p.y = uFeet + (p.y - uFeet) * (1.0 - uSquash);
+	p.x = uCentre.x + (p.x - uCentre.x) * (1.0 + uSquash * 0.6);
+	return p;
+}
+
+void main() {
+	vec3 p = position;
+	vec3 d0 = deform(p);
+	float e = 0.004;
+	vec3 dx = deform(p + vec3(e, 0.0, 0.0)) - d0;
+	vec3 dy = deform(p + vec3(0.0, e, 0.0)) - d0;
+	vec3 dz = deform(p + vec3(0.0, 0.0, e)) - d0;
+	// The normal, through the cofactor of the deformation's Jacobian, stays right as the body bends.
+	vec3 n = cross(dy, dz) * normal.x + cross(dz, dx) * normal.y + cross(dx, dy) * normal.z + normal * 1e-9;
+	vec4 world = modelMatrix * vec4(d0, 1.0);
+	vWorld = world.xyz;
+	vNormal = normalize(mat3(modelMatrix) * n);
+	vUv = uv;
+	gl_Position = projectionMatrix * viewMatrix * world;
+}
+`;
+
+const fragmentShader = /* glsl */ `
+uniform sampler2D uMap;
+uniform float uGlow;
+uniform float uFade;
+uniform vec3 uSun;
+uniform vec3 uSunColour;
+uniform vec3 uAmbient;
+uniform vec3 uFog;
+uniform float uFogNear;
+uniform float uFogFar;
+
+varying vec2 vUv;
+varying vec3 vNormal;
+varying vec3 vWorld;
+
+void main() {
+	vec3 albedo = texture2D(uMap, vUv).rgb;
+	vec3 n = normalize(vNormal);
+	vec3 view = normalize(cameraPosition - vWorld);
+	if (dot(n, view) < 0.0 && !gl_FrontFacing) n = -n;
+	// Soft light, so the child's colours stay bright.
+	float diffuse = clamp(dot(n, normalize(uSun)) * 0.5 + 0.5, 0.0, 1.0);
+	vec3 lit = albedo * (uAmbient + uSunColour * diffuse * 0.5);
+	float rim = pow(1.0 - clamp(dot(n, view), 0.0, 1.0), 3.0);
+	lit += uSunColour * rim * 0.22;
+	lit += albedo * uGlow * 0.9 + vec3(1.0, 0.95, 0.7) * uGlow * rim;
+	float fog = smoothstep(uFogNear, uFogFar, length(vWorld - cameraPosition));
+	gl_FragColor = vec4(mix(lit, uFog, fog * 0.85), uFade);
+	#include <colorspace_fragment>
+}
+`;
+
+/** What a creature needs to know about the world around it. */
+export interface Field {
+	time: number;
+	/** The ground's height, or none in space. */
+	ground: number | undefined;
+	/** Where paddlers swim: the water's depths, from and to, on the ground. */
+	water: [number, number] | undefined;
+	critters: Critter[];
+	food: Food[];
+	particles: Particles;
+	/** Half the width of the visible world at depth z. */
+	halfWidth(z: number): number;
+	eat(food: Food, critter: Critter): void;
+	/** A creature was touched and plays: the world shows it (a burst, a sound). */
+	played(critter: Critter, reaction: Reaction): void;
+}
+
+/** The depths creatures keep to, from the back to the front. */
+export const DEPTH: [number, number] = [-5.5, 2.5];
+/** The air's heights, for flyers, above the ground; and space's, for floaters. */
+export const AIR: [number, number] = [-0.6, 3.6];
+export const SPACE: [number, number] = [-3.4, 3.4];
+
+const tmp = new THREE.Vector3();
+const tmp2 = new THREE.Vector3();
+const want = new THREE.Vector3();
+
+const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
+
+type Action = { kind: Reaction; time: number; length: number; from: THREE.Vector3 };
+
+let serial = 0;
+
+/** One soft disc for every shadow, scaled to each creature. */
+const shadowGeometry = new THREE.CircleGeometry(1, 24);
+
+export function critterMaterial(species: LandSpecies, shape: Shape, map: THREE.Texture) {
+	const { motion } = species;
+	const local = (u: number, v: number) => shape.toLocal(u, v);
+	const [minX, minY, maxX, maxY] = shape.box;
+	const centre = new THREE.Vector2((minX + maxX) / 2, (minY + maxY) / 2);
+	const legs = motion.legs === undefined ? -99 : local(0, motion.legs)[1];
+	const wings = motion.wings
+		? new THREE.Vector3(local(motion.wings[0], 0)[0], local(motion.wings[1], 0)[0], 1)
+		: new THREE.Vector3();
+	const wing = motion.wing ? new THREE.Vector3(...local(...motion.wing), 1) : new THREE.Vector3();
+	// A tail points away from the head: to the left when the drawing faces right.
+	const back = motion.facesRight === false ? 1 : -1;
+	const tail = motion.tail
+		? new THREE.Vector4(
+				...local(...motion.tail),
+				back,
+				Math.max(0.05, Math.abs((back > 0 ? maxX : minX) - local(...motion.tail)[0]))
+			)
+		: new THREE.Vector4();
+	const head = motion.head
+		? new THREE.Vector4(
+				...local(...motion.head),
+				-back,
+				Math.max(0.05, Math.abs((back > 0 ? minX : maxX) - local(...motion.head)[0]))
+			)
+		: new THREE.Vector4();
+	return new THREE.ShaderMaterial({
+		vertexShader,
+		fragmentShader,
+		uniforms: {
+			uMap: { value: map },
+			uInflate: { value: 1 },
+			uCentre: { value: centre },
+			uFeet: { value: minY },
+			uSquash: { value: 0 },
+			uFront: { value: species.view === 'front' ? 1 : 0 },
+			uLegs: { value: legs },
+			uSplit: { value: motion.split === undefined ? centre.x : local(motion.split, 0)[0] },
+			uStep: { value: Math.random() * 6 },
+			uStride: { value: 0 },
+			uWings: { value: wings },
+			uFlap: { value: 0 },
+			uWing: { value: wing },
+			uTail: { value: tail },
+			uWag: { value: 0 },
+			uWagAmp: { value: motion.wag ?? 1 },
+			uHead: { value: head },
+			uNod: { value: 0 },
+			uGlow: { value: 0 },
+			uFade: { value: 1 },
+			uSun: { value: new THREE.Vector3(0.3, 0.9, 0.5) },
+			uSunColour: { value: new THREE.Color('#ffffff') },
+			uAmbient: { value: new THREE.Color('#bbbbbb') },
+			uFog: { value: new THREE.Color('#ffffff') },
+			uFogNear: { value: 16 },
+			uFogFar: { value: 40 }
+		}
+	});
+}
+
+export class Critter {
+	readonly id = ++serial;
+	readonly group = new THREE.Group();
+	readonly mesh: THREE.Mesh;
+	readonly material: THREE.ShaderMaterial;
+	readonly position = new THREE.Vector3();
+	readonly velocity = new THREE.Vector3();
+	readonly push = new THREE.Vector3();
+	readonly target = new THREE.Vector3();
+	readonly mouth: THREE.Vector3;
+	/** A soft shadow on the ground under it, so it stands on the ground rather than floating over it. */
+	readonly shadow: THREE.Mesh;
+	private floor: number | undefined;
+	mode: 'enter' | 'live' | 'leave' = 'live';
+	dead = false;
+	age = 0;
+	/** Seconds left until the child's name above the creature disappears. */
+	nameTime = 0;
+	private yaw = 0;
+	private roll = 0;
+	private spin = 0;
+	private targetTime = 0;
+	private readonly scale: number;
+	private readonly cruise: number;
+	private readonly phase = Math.random() * 100;
+	private readonly feet: number;
+	/** Its height in the world, at its size. */
+	private readonly tall: number;
+	private readonly facing: number;
+	private eatTime = 9;
+	private action: Action | undefined;
+	private readonly enterFrom = new THREE.Vector3();
+	/** A hop in the air: where it started and where it lands, and how far along it is. */
+	private hop: { from: THREE.Vector3; to: THREE.Vector3; time: number; length: number } | undefined;
+	private rest = Math.random();
+	private stepClock = Math.random() * 6;
+	private flapClock = Math.random() * 6;
+
+	constructor(
+		readonly species: LandSpecies,
+		shape: Shape,
+		readonly texture: THREE.Texture,
+		readonly options: { demo?: boolean; name?: THREE.Sprite } = {}
+	) {
+		this.material = critterMaterial(species, shape, texture);
+		this.mesh = new THREE.Mesh(shape.geometry, this.material);
+		this.group.add(this.mesh);
+		this.shadow = new THREE.Mesh(
+			shadowGeometry,
+			new THREE.MeshBasicMaterial({
+				color: '#1b2a3a',
+				transparent: true,
+				opacity: 0.2,
+				depthWrite: false
+			})
+		);
+		this.shadow.rotation.x = -Math.PI / 2;
+		this.shadow.renderOrder = 1;
+		this.shadow.visible = false;
+		this.width = (shape.box[2] - shape.box[0]) * 0.5;
+		this.group.rotation.order = 'YXZ';
+		this.scale = species.size * (0.9 + Math.random() * 0.2);
+		this.feet = shape.box[1];
+		this.tall = (shape.box[3] - shape.box[1]) * this.scale;
+		const [mx, my] = shape.toLocal(...species.mouth);
+		this.mouth = new THREE.Vector3(mx, my, 0);
+		this.cruise = species.speed * (0.85 + Math.random() * 0.3);
+		this.facing = species.motion.facesRight === false ? -1 : 1;
+		if (options.name) options.name.visible = false;
+	}
+
+	get way() {
+		return this.species.motion.way;
+	}
+
+	get side() {
+		return this.species.view === 'side';
+	}
+
+	/** How high its middle stands above the ground, at its size. */
+	private standing() {
+		return -this.feet * this.scale;
+	}
+
+	private groundY(field: Field) {
+		return (field.ground ?? 0) + this.standing();
+	}
+
+	/**
+	 * Where it stands now: on the ground, or lower in the water, a paddler by its `sink`, and a walker or a hopper
+	 * a little, wading.
+	 */
+	private floorY(field: Field) {
+		const ground = this.groundY(field);
+		const water = field.water;
+		if (this.way === 'paddle') return ground - this.tall * (this.species.motion.sink ?? 0.25);
+		if (water && this.position.z > water[0] && this.position.z < water[1])
+			return ground - this.tall * 0.08;
+		return ground;
+	}
+
+	/** Puts it at a spot in the world, facing left or right at random. */
+	place(position: THREE.Vector3, field: Field) {
+		this.position.copy(position);
+		if (this.way === 'walk' || this.way === 'hop' || this.way === 'paddle')
+			this.position.y = this.groundY(field);
+		this.yaw = Math.random() < 0.5 ? 0 : Math.PI;
+		this.targetTime = 0;
+		this.group.scale.setScalar(this.scale);
+		this.sync();
+	}
+
+	/** A new drawing: it flies out of the camera porthole, grows mid-screen and goes off into the world. */
+	enter(from: THREE.Vector3) {
+		this.mode = 'enter';
+		this.age = 0;
+		this.enterFrom.copy(from);
+		this.position.copy(from);
+		this.yaw = 0;
+		this.material.uniforms.uInflate.value = 0;
+		this.nameTime = 6;
+	}
+
+	leave() {
+		if (this.mode === 'leave') return;
+		this.mode = 'leave';
+		this.targetTime = 0;
+	}
+
+	/** A finger's touch: the creature plays as its species does, and its name shows. */
+	react(at: THREE.Vector3, field: Field) {
+		if (this.mode !== 'live' || this.action) return;
+		this.nameTime = 4;
+		const reaction = this.species.reaction;
+		const length = {
+			jump: 1.0,
+			spin: 1.1,
+			flip: 1.2,
+			roll: 1.6,
+			wiggle: 0.9,
+			grow: 1.2,
+			dash: 1.4,
+			hide: 2.2,
+			glow: 2.4,
+			roar: 1.6
+		}[reaction];
+		this.action = { kind: reaction, time: 0, length, from: at.clone() };
+		if (reaction === 'dash') {
+			const away = tmp.copy(this.position).sub(at).setY(0);
+			if (away.lengthSq() < 1e-4) away.set(Math.random() - 0.5, 0, 0);
+			this.velocity.copy(away.normalize().multiplyScalar(this.cruise * 4));
+		}
+		field.played(this, reaction);
+	}
+
+	nudge(force: THREE.Vector3) {
+		this.push.add(force);
+	}
+
+	/** Where the mouth is in the world (for eating). */
+	mouthWorld(out: THREE.Vector3) {
+		return this.group.localToWorld(out.copy(this.mouth));
+	}
+
+	update(dt: number, field: Field) {
+		this.floor = field.ground;
+		this.age += dt;
+		this.nameTime = Math.max(0, this.nameTime - dt);
+		this.push.multiplyScalar(Math.exp(-dt * 1.8));
+		this.eatTime += dt;
+		if (this.action) {
+			this.action.time += dt;
+			if (this.action.time >= this.action.length) this.action = undefined;
+		}
+		if (this.mode === 'enter') this.updateEnter(dt, field);
+		else if (this.way === 'fly') this.fly(dt, field);
+		else if (this.way === 'float') this.float(dt, field);
+		else if (this.way === 'hop') this.hopAbout(dt, field);
+		else this.walk(dt, field);
+		this.animate(dt, field);
+		this.sync();
+	}
+
+	private updateEnter(dt: number, field: Field) {
+		const t = this.age;
+		const u = this.material.uniforms;
+		const stage = tmp.set(0, 0.6, 5.2);
+		if (t < 0.7) {
+			const k = ease(t / 0.7);
+			this.position.lerpVectors(this.enterFrom, stage, k);
+			this.position.y += Math.sin(k * Math.PI) * 0.8;
+		} else {
+			this.position.copy(stage);
+		}
+		let scale = 0.25 + 1.55 * ease(clamp(t / 0.7, 0, 1));
+		if (t > 0.7) {
+			const k = clamp((t - 0.7) / 0.8, 0, 1);
+			u.uInflate.value =
+				k > 0.98 ? 1 : 1 - Math.cos(k * Math.PI * 2.5) * Math.exp(-k * 4) * (1 - k);
+		}
+		if (t > 0.7 && t - dt <= 0.7) field.played(this, 'grow');
+		this.yaw = 0;
+		if (t > 2.6) {
+			const k = ease(clamp((t - 2.6) / 1.1, 0, 1));
+			scale = 1.8 - 0.8 * k;
+			if (t - dt <= 2.6) this.pickTarget(field, true);
+			const end = tmp2.copy(this.target);
+			this.position.lerpVectors(stage, end, k);
+			if (k >= 1) {
+				this.mode = 'live';
+				this.targetTime = 0;
+			}
+		}
+		this.group.scale.setScalar(this.scale * scale);
+	}
+
+	private pickTarget(field: Field, first = false) {
+		const z = first
+			? DEPTH[0] + Math.random() * (DEPTH[1] - DEPTH[0] - 1.5)
+			: clamp(this.position.z + (Math.random() - 0.5) * 3, DEPTH[0], DEPTH[1]);
+		const half = Math.max(1, field.halfWidth(z) - this.scale * 0.6);
+		if (this.mode === 'leave') {
+			const side = this.position.x >= 0 ? 1 : -1;
+			this.target.set(
+				side * (field.halfWidth(this.position.z) + this.scale * 2 + 2),
+				this.position.y,
+				this.position.z
+			);
+			this.targetTime = 99;
+			return;
+		}
+		const other =
+			Math.random() < 0.7 ? -Math.sign(this.position.x || 1) : Math.sign(this.position.x || 1);
+		const x = other * half * (0.15 + Math.random() * 0.8);
+		let y = this.groundY(field);
+		let zz = z;
+		if (this.way === 'fly' || this.way === 'float') {
+			const [low, high] = this.species.zone;
+			const band = this.way === 'fly' ? AIR : SPACE;
+			y = band[0] + (band[1] - band[0]) * (low + Math.random() * (high - low));
+		}
+		if (this.way === 'paddle' && field.water)
+			zz = field.water[0] + Math.random() * (field.water[1] - field.water[0]);
+		this.target.set(x, y, zz);
+		this.targetTime = 5 + Math.random() * 8;
+	}
+
+	/** The nearest food it can reach, if there is any: on the ground for walkers, anywhere for flyers. */
+	private nearestFood(field: Field, range: number) {
+		let best: Food | undefined;
+		let bestDistance = range;
+		for (const food of field.food) {
+			if (food.eaten) continue;
+			if ((this.way === 'walk' || this.way === 'hop' || this.way === 'paddle') && !food.landed)
+				continue;
+			const distance = food.position.distanceTo(this.position);
+			if (distance < bestDistance) {
+				bestDistance = distance;
+				best = food;
+			}
+		}
+		return best;
+	}
+
+	private tryEat(field: Field, food: Food | undefined) {
+		if (!food || food.eaten) return;
+		const mouth = this.mouthWorld(tmp2);
+		const reach = 0.35 + this.scale * 0.2;
+		const close =
+			this.way === 'fly' || this.way === 'float'
+				? food.position.distanceTo(mouth) < reach
+				: Math.hypot(food.position.x - mouth.x, food.position.z - this.position.z) < reach;
+		if (close) {
+			field.eat(food, this);
+			this.eatTime = 0;
+		}
+	}
+
+	/** Turns to face where it's going: a side view shows its side, turning round through facing the children. */
+	private face(dt: number, dx: number) {
+		if (!this.side) {
+			this.yaw += (Math.sin(this.age * 0.5 + this.phase) * 0.25 - this.yaw) * Math.min(1, dt * 2);
+			return;
+		}
+		if (Math.abs(dx) < 0.05) return;
+		const goal = dx * this.facing > 0 ? 0 : Math.PI;
+		const diff = wrap(goal - this.yaw);
+		this.yaw += clamp(diff, -dt * 4, dt * 4);
+	}
+
+	private walk(dt: number, field: Field) {
+		this.targetTime -= dt;
+		if (
+			this.targetTime <= 0 ||
+			Math.hypot(this.position.x - this.target.x, this.position.z - this.target.z) < 0.5
+		)
+			this.pickTarget(field);
+		const food = this.mode === 'live' ? this.nearestFood(field, 6) : undefined;
+		const goal = food ?? { position: this.target };
+		want.copy(goal.position).sub(this.position).setY(0);
+		const distance = want.length();
+		want.normalize();
+		this.apart(field, want);
+		const resting = !food && this.rest > 0;
+		this.rest -= dt;
+		if (this.rest < -6 - Math.random() * 6) this.rest = 1 + Math.random() * 2;
+		const speed = resting ? 0 : this.cruise * (food ? 1.4 : 1) * Math.min(1, distance / 0.6);
+		if (this.action?.kind !== 'dash')
+			this.velocity.lerp(want.multiplyScalar(speed), Math.min(1, dt * 3));
+		this.position.addScaledVector(this.velocity, dt).addScaledVector(this.push.setY(0), dt);
+		this.keepIn(field);
+		// A paddler sits low in the water, which hides its feet.
+		this.position.y = this.floorY(field);
+		this.face(dt, this.velocity.x);
+		this.tryEat(field, food);
+		this.stepClock +=
+			dt *
+			this.species.motion.rate *
+			Math.PI *
+			2 *
+			clamp(this.velocity.length() / this.cruise, 0, 2);
+		if (
+			this.mode === 'leave' &&
+			Math.abs(this.position.x) > field.halfWidth(this.position.z) + this.scale + 1.5
+		)
+			this.dead = true;
+	}
+
+	private hopAbout(dt: number, field: Field) {
+		this.targetTime -= dt;
+		if (this.targetTime <= 0) this.pickTarget(field);
+		if (this.hop) {
+			this.hop.time += dt;
+			const k = Math.min(1, this.hop.time / this.hop.length);
+			this.position.lerpVectors(this.hop.from, this.hop.to, k);
+			this.position.y = this.floorY(field) + Math.sin(k * Math.PI) * (0.6 + this.scale * 0.35);
+			if (k >= 1) {
+				this.hop = undefined;
+				this.rest = 0.25 + Math.random() * 0.9;
+				this.stepClock = 0;
+			}
+		} else {
+			this.position.y = this.floorY(field);
+			this.rest -= dt;
+			if (this.rest <= 0) {
+				const food = this.mode === 'live' ? this.nearestFood(field, 6) : undefined;
+				const goal = tmp
+					.copy(food?.position ?? this.target)
+					.sub(this.position)
+					.setY(0);
+				const length = Math.min(goal.length(), 0.9 + this.cruise * 0.9);
+				if (length > 0.15) {
+					goal.normalize();
+					this.apart(field, goal);
+					const to = this.position.clone().addScaledVector(goal.normalize(), length);
+					// A quicker creature hops more often and more briskly.
+					const time = Math.min(0.9, Math.max(0.35, 0.8 / this.species.motion.rate));
+					this.hop = { from: this.position.clone(), to, time: 0, length: time };
+					this.face(1, goal.x);
+				} else this.rest = 0.5;
+				this.tryEat(field, food);
+			}
+		}
+		this.position.addScaledVector(this.push.setY(0), dt);
+		this.keepIn(field);
+		if (this.mode === 'leave') {
+			this.target.x = Math.sign(this.position.x || 1) * (field.halfWidth(this.position.z) + 6);
+			if (Math.abs(this.position.x) > field.halfWidth(this.position.z) + this.scale + 1.5)
+				this.dead = true;
+		}
+	}
+
+	private fly(dt: number, field: Field) {
+		this.targetTime -= dt;
+		if (this.targetTime <= 0 || this.position.distanceTo(this.target) < 0.8) this.pickTarget(field);
+		const food = this.mode === 'live' ? this.nearestFood(field, 5) : undefined;
+		want
+			.copy(food?.position ?? this.target)
+			.sub(this.position)
+			.normalize();
+		this.apart(field, want);
+		const speed = this.cruise * (food ? 1.3 : 1);
+		if (this.action?.kind !== 'dash')
+			this.velocity.lerp(want.multiplyScalar(speed), Math.min(1, dt * 1.2));
+		this.position.addScaledVector(this.velocity, dt).addScaledVector(this.push, dt);
+		this.position.y += Math.sin(this.flapClock) * 0.12 * dt * this.species.motion.rate;
+		this.keepIn(field);
+		if (field.ground !== undefined)
+			this.position.y = Math.max(this.position.y, field.ground + 0.6 + this.standing());
+		this.face(dt, this.velocity.x);
+		this.roll += (clamp(-this.velocity.y * 0.25, -0.35, 0.35) - this.roll) * Math.min(1, dt * 2);
+		this.tryEat(field, food);
+		if (
+			this.mode === 'leave' &&
+			Math.abs(this.position.x) > field.halfWidth(this.position.z) + this.scale + 1.5
+		)
+			this.dead = true;
+	}
+
+	private float(dt: number, field: Field) {
+		this.targetTime -= dt;
+		if (this.targetTime <= 0 || this.position.distanceTo(this.target) < 0.8) this.pickTarget(field);
+		const food = this.mode === 'live' ? this.nearestFood(field, 6) : undefined;
+		want
+			.copy(food?.position ?? this.target)
+			.sub(this.position)
+			.normalize();
+		this.apart(field, want);
+		this.velocity.addScaledVector(want, dt * this.cruise * 0.6);
+		this.velocity.multiplyScalar(Math.exp(-dt * 0.5));
+		// A dash outruns the drift for a moment.
+		if (this.action?.kind !== 'dash' && this.velocity.length() > this.cruise * 1.5)
+			this.velocity.setLength(this.cruise * 1.5);
+		this.position.addScaledVector(this.velocity, dt).addScaledVector(this.push, dt);
+		this.keepIn(field);
+		this.spin += dt * 0.25 * Math.sin(this.phase);
+		this.face(dt, this.velocity.x);
+		this.tryEat(field, food);
+		if (this.mode === 'leave') {
+			this.velocity.x += Math.sign(this.position.x || 1) * dt * 0.8;
+			if (Math.abs(this.position.x) > field.halfWidth(this.position.z) + this.scale + 1.5)
+				this.dead = true;
+		}
+	}
+
+	/** Steps aside from creatures too close, so they don't stand inside each other. */
+	private apart(field: Field, out: THREE.Vector3) {
+		for (const other of field.critters) {
+			if (other === this || other.mode !== 'live') continue;
+			tmp2.copy(this.position).sub(other.position);
+			const distance = tmp2.length();
+			const room = (this.scale + other.scale) * 0.4;
+			if (distance > 1e-3 && distance < room)
+				out.addScaledVector(tmp2.normalize(), (room - distance) / room);
+		}
+	}
+
+	private keepIn(field: Field) {
+		if (this.mode === 'leave') return;
+		const half = field.halfWidth(this.position.z) - this.scale * 0.4;
+		this.position.x = clamp(this.position.x, -half, half);
+		this.position.z = clamp(this.position.z, DEPTH[0], DEPTH[1]);
+		if (this.way === 'paddle' && field.water)
+			this.position.z = clamp(this.position.z, field.water[0], field.water[1]);
+		if (this.way === 'fly') this.position.y = clamp(this.position.y, AIR[0], AIR[1]);
+		if (this.way === 'float') this.position.y = clamp(this.position.y, SPACE[0], SPACE[1]);
+	}
+
+	private animate(dt: number, field: Field) {
+		const u = this.material.uniforms;
+		const motion = this.species.motion;
+		const moving = this.mode === 'enter' ? 0.5 : clamp(this.velocity.length() / this.cruise, 0, 2);
+		u.uStep.value = this.stepClock;
+		u.uStride.value =
+			this.way === 'walk' || this.way === 'paddle' ? 0.06 * clamp(moving, 0, 1.2) : 0;
+		this.flapClock += dt * motion.rate * Math.PI * 2 * (this.way === 'fly' ? 1 : 0.3);
+		u.uFlap.value =
+			this.way === 'fly' || motion.wings || motion.wing
+				? Math.sin(this.flapClock) * (this.way === 'fly' ? 0.55 : 0.12)
+				: 0;
+		u.uWag.value = this.age * 5 + this.phase;
+		u.uNod.value =
+			this.way === 'walk'
+				? Math.sin(this.stepClock * 2) * 0.05 * clamp(moving, 0, 1)
+				: Math.sin(this.age * 1.1 + this.phase) * 0.03;
+		// A hop squashes before it leaves the ground and as it lands.
+		let squash = 0;
+		if (this.way === 'hop') {
+			if (this.hop) {
+				const k = this.hop.time / this.hop.length;
+				squash = k < 0.15 ? 0.18 * (1 - k / 0.15) : k > 0.85 ? 0.22 * ((k - 0.85) / 0.15) : -0.08;
+			} else squash = this.rest < 0.15 ? 0.15 : 0;
+		}
+		let glow = 0;
+		let extraYaw = 0;
+		let extraRoll = 0;
+		let bounce = 0;
+		let grow = 1;
+		if (this.action) {
+			const k = this.action.time / this.action.length;
+			switch (this.action.kind) {
+				case 'jump':
+					bounce = Math.sin(Math.min(1, k * 1.25) * Math.PI) * (0.9 + this.scale * 0.3);
+					squash = k < 0.1 ? 0.2 : k > 0.75 && k < 0.9 ? 0.2 : -0.1;
+					break;
+				case 'spin':
+					extraYaw = ease(k) * Math.PI * 2;
+					bounce = Math.sin(k * Math.PI) * 0.4;
+					break;
+				case 'flip':
+					extraRoll = ease(k) * Math.PI * 2 * -this.facing;
+					bounce =
+						Math.sin(k * Math.PI) * (1 + this.scale * 0.3) +
+						Math.abs(Math.sin(extraRoll)) * Math.max(0, this.width * this.scale - this.standing());
+					break;
+				case 'roll':
+					extraRoll = ease(k) * Math.PI * 2 * -this.facing;
+					this.position.x += this.facing * Math.cos(this.yaw) * dt * 1.2;
+					// A long body turned on its end needs lifting, or it would roll through the ground.
+					bounce =
+						Math.abs(Math.sin(extraRoll)) * Math.max(0, this.width * this.scale - this.standing());
+					break;
+				case 'wiggle':
+					extraRoll = Math.sin(k * Math.PI * 8) * 0.25 * (1 - k);
+					break;
+				case 'grow':
+					grow = 1 + Math.sin(k * Math.PI) * 0.45;
+					break;
+				case 'hide':
+					squash = (k < 0.15 ? k / 0.15 : k > 0.75 ? (1 - k) / 0.25 : 1) * 0.45;
+					break;
+				case 'glow':
+					glow = Math.sin(Math.min(1, k * 4) * Math.PI * 0.5) * (1 - k);
+					break;
+				case 'roar':
+					grow = 1 + Math.sin(Math.min(1, k * 3) * Math.PI) * 0.18;
+					extraRoll = Math.sin(k * Math.PI * 10) * 0.05 * (1 - k);
+					// The head goes up as it roars, whichever way the drawing faces.
+					u.uNod.value = 0.25 * this.facing * Math.sin(Math.min(1, k * 2) * Math.PI);
+					break;
+				case 'dash':
+					break;
+			}
+		}
+		u.uSquash.value = squash;
+		u.uGlow.value = glow;
+		if (this.mode !== 'enter') {
+			const chomp = this.eatTime < 0.35 ? Math.sin((this.eatTime / 0.35) * Math.PI) * 0.12 : 0;
+			this.group.scale.setScalar(this.scale * (1 + chomp) * grow);
+		}
+		this.group.rotation.set(0, this.yaw + extraYaw, this.roll + this.spin + extraRoll);
+		this.bounce = bounce;
+		void field;
+	}
+
+	private bounce = 0;
+	private readonly width: number;
+
+	private sync() {
+		this.group.position.copy(this.position);
+		this.group.position.y += this.bounce;
+		this.group.updateMatrixWorld();
+		// The shadow keeps to the ground, fainter and smaller the higher the creature is.
+		if (this.floor !== undefined && this.mode !== 'enter') {
+			const height = Math.max(0, this.group.position.y - this.standing() - this.floor);
+			const fade = Math.max(0, 1 - height / 4);
+			this.shadow.visible = fade > 0.05;
+			this.shadow.position.set(this.group.position.x, this.floor + 0.02, this.group.position.z);
+			const size = this.group.scale.x * this.width * (0.6 + 0.4 * fade);
+			this.shadow.scale.set(size, size * 0.45, 1);
+			(this.shadow.material as THREE.MeshBasicMaterial).opacity = 0.22 * fade;
+		} else this.shadow.visible = false;
+		const name = this.options.name;
+		if (name) {
+			name.visible = this.nameTime > 0;
+			if (name.visible) {
+				// As it enters, the body is big in the middle of the screen, so the name goes below; otherwise above.
+				const above = this.group.scale.x * 0.55 + 0.35;
+				name.position
+					.copy(this.group.position)
+					.add(tmp.set(0, this.mode === 'enter' ? -above * 0.9 : above, 0.4));
+				(name.material as THREE.SpriteMaterial).opacity = Math.min(1, this.nameTime * 2);
+			}
+		}
+	}
+
+	dispose() {
+		this.material.dispose();
+		this.texture.dispose();
+		const name = this.options.name;
+		if (name) {
+			name.removeFromParent();
+			(name.material as THREE.SpriteMaterial).map?.dispose();
+			name.material.dispose();
+		}
+		this.group.removeFromParent();
+		this.shadow.removeFromParent();
+		(this.shadow.material as THREE.Material).dispose();
+	}
+}

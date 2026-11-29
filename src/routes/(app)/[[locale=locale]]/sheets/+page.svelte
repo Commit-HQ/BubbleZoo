@@ -8,7 +8,16 @@
 	import { pageSvg } from '#lib/paper/sheet.ts';
 	import { appPath } from '#lib/paths.ts';
 	import { siteHost } from '#lib/project.ts';
-	import { species } from '#lib/sea/species.ts';
+	import {
+		allSpecies,
+		isLand,
+		isWorld,
+		speciesName,
+		worldById,
+		worlds,
+		type WorldId
+	} from '#lib/worlds/index.ts';
+	import { page } from '$app/state';
 	import { inkButton } from '#lib/app/ui.ts';
 	import type { PageProps } from './$types';
 
@@ -18,16 +27,24 @@
 	let { data }: PageProps = $props();
 	const t = $derived(messages[data.locale]);
 
-	let copies = $state<Record<string, number>>(Object.fromEntries(species.map((s) => [s.id, 1])));
-	const total = $derived(Object.values(copies).reduce((sum, count) => sum + count, 0));
+	// PROTOTYPE (branch prototip/svjetovi): the sheets of one world at a time, chosen here or with ?world=.
+	let world = $state<WorldId>('sea');
+	const species = $derived(worldById[world].species);
+	let copies = $state<Record<string, number>>(Object.fromEntries(allSpecies.map((s) => [s.id, 1])));
+	const total = $derived(species.reduce((sum, s) => sum + copies[s.id], 0));
 	const svgs = $derived(
 		Object.fromEntries(
 			species.map((s) => [
 				s.id,
 				pageSvg(s, {
-					title: t.species[s.id],
+					title: speciesName(data.locale, s.id),
 					name: t.app.sheets.name,
-					steps: t.app.sheets.steps,
+					steps: [
+						t.app.sheets.steps[0],
+						t.app.sheets.steps[1],
+						worldById[world].copy[data.locale].alive ??
+							(isLand(worldById[world]) ? t.app.porthole.alive : t.app.sheets.steps[2])
+					],
 					footer: `BubbleZoo · ${siteHost()}`
 				})
 			])
@@ -36,7 +53,11 @@
 	const pages = $derived(species.flatMap((s) => Array.from({ length: copies[s.id] }, () => s.id)));
 	// The printed sheets exist only in the browser, where the number of each can change.
 	let mounted = $state(false);
-	onMount(() => (mounted = true));
+	onMount(() => {
+		const asked = page.url.searchParams.get('world');
+		if (isWorld(asked)) world = asked;
+		mounted = true;
+	});
 </script>
 
 <svelte:head>
@@ -66,7 +87,22 @@
 			</button>
 		</div>
 
-		<ul class="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+		<!-- PROTOTYPE: which world's sheets. -->
+		<div class="mt-8 flex flex-wrap gap-2">
+			{#each worlds as option (option.id)}
+				<button
+					type="button"
+					class="min-h-11 rounded-full px-4 font-display text-lg font-semibold ring-1 ring-ink/15 aria-pressed:bg-ink aria-pressed:text-white"
+					aria-pressed={world === option.id}
+					onclick={() => (world = option.id)}
+				>
+					{option.emoji}
+					{option.copy[data.locale].name}
+				</button>
+			{/each}
+		</div>
+
+		<ul class="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
 			{#each species as s (s.id)}
 				<li class="rounded-3xl glass p-3">
 					<div class="overflow-hidden rounded-2xl bg-white shadow-sm [&>svg]:h-auto [&>svg]:w-full">
@@ -74,12 +110,12 @@
 						{@html svgs[s.id]}
 					</div>
 					<div class="mt-3 flex items-center justify-between gap-3 px-1">
-						<h2 class="text-2xl">{t.species[s.id]}</h2>
+						<h2 class="text-2xl">{speciesName(data.locale, s.id)}</h2>
 						<div class="flex items-center gap-1">
 							<button
 								type="button"
 								class="grid size-11 place-items-center rounded-full bg-white ring-1 ring-ink/15 disabled:opacity-40"
-								aria-label={t.app.sheets.fewer(t.species[s.id])}
+								aria-label={t.app.sheets.fewer(speciesName(data.locale, s.id))}
 								disabled={copies[s.id] === 0}
 								onclick={() => (copies[s.id] = Math.max(0, copies[s.id] - 1))}
 							>
@@ -91,7 +127,7 @@
 							<button
 								type="button"
 								class="grid size-11 place-items-center rounded-full bg-white ring-1 ring-ink/15 disabled:opacity-40"
-								aria-label={t.app.sheets.more(t.species[s.id])}
+								aria-label={t.app.sheets.more(speciesName(data.locale, s.id))}
 								disabled={copies[s.id] === 30}
 								onclick={() => (copies[s.id] = Math.min(30, copies[s.id] + 1))}
 							>

@@ -1,0 +1,155 @@
+// PROTOTYPE (branch prototip/svjetovi). What every world is made of, as plain data: its creatures' drawings,
+// how they move, what a touch does, and the scene they live in. The sea has an engine of its own
+// (src/lib/sea); every other world is drawn by the land engine (src/lib/land) from this data alone.
+
+import type { Pt } from '#lib/paper/art.ts';
+
+export type WorldId = 'sea' | 'winter' | 'wetland' | 'space' | 'forest' | 'dinosaurs';
+
+export type Eye = { x: number; y: number; r: number };
+
+/** A creature's drawing, on its sheet and as its body: what every world's species share. */
+export type Figure = {
+	id: string;
+	/**
+	 * The species' number: the markers on its sheet have the ids 4·index … 4·index + 3. Printed sheets carry it,
+	 * so it never changes, and a new species takes the next one (docs/adr/0002-a-sheet-that-names-itself.md).
+	 */
+	index: number;
+	/** A side view moves head first and turns round; a front view always faces the children. */
+	view: 'side' | 'front';
+	/** The union of these shapes is the creature's outline (drawing units, 1000 × 560). */
+	shapes: string[];
+	/** Lines inside the outline. */
+	details: string[];
+	eyes: Eye[];
+	/** Where the mouth is, for eating (drawing units). */
+	mouth: Pt;
+	/** Its size in the world: the body's longer side, in scene units. */
+	size: number;
+	/** How inflated the body is, from 0 (flat paper) to 1 (round as a balloon). */
+	thickness: number;
+	/** Cruising speed, in scene units per second. */
+	speed: number;
+	/** The heights it likes: 0 is the ground (or the bottom), 1 the top of its band. */
+	zone: [number, number];
+	/** Points, or heights, for moving parts in the shader (drawing units). */
+	rig: Record<string, Pt | number>;
+};
+
+/**
+ * How a land creature gets around, and which parts of its drawing move as it does. Every part is optional:
+ * a creature without legs glides, one without wings doesn't flap.
+ */
+export type Motion = {
+	/** On the ground, in hops, in the air, floating without weight, or paddling on water. */
+	way: 'walk' | 'hop' | 'fly' | 'float' | 'paddle';
+	/** Steps, hops, or wingbeats per second, at cruising speed. */
+	rate: number;
+	/** Legs: everything below this height (drawing units, a v) swings, front and back legs in turn. */
+	legs?: number;
+	/** Where the front legs part from the back ones (drawing units, a u); the outline's middle if not given. */
+	split?: number;
+	/** For a paddler: how much of its height is under the water, from 0 to 0.8; a quarter if not given. */
+	sink?: number;
+	/** Wings seen from the front: everything left of the first x and right of the second flaps. */
+	wings?: [number, number];
+	/** A wing seen from the side: its root (u, v), around which it flaps up and down. */
+	wing?: Pt;
+	/** A tail: its root (u, v); everything beyond it, away from the head, wags. */
+	tail?: Pt;
+	/** How strongly the tail wags: 1 as a dog's, less for a long, calm tail such as a comet's. */
+	wag?: number;
+	/** A head that nods as it walks: its neck (u, v); everything beyond it, towards the head, nods. */
+	head?: Pt;
+	/** For a side view: whether the drawing faces right (true) or left. */
+	facesRight?: boolean;
+};
+
+/** What a creature does when a child touches it. */
+export type Reaction =
+	'jump' | 'spin' | 'flip' | 'roll' | 'wiggle' | 'grow' | 'dash' | 'hide' | 'glow' | 'roar';
+
+/** A species of a land world: its drawing, and how it moves and plays. */
+export type LandSpecies = Figure & { motion: Motion; reaction: Reaction };
+
+/** One kind of scenery, scattered across the world. Colours are CSS colours. */
+export type Prop =
+	| { kind: 'pine'; count: number; colour: string; snow?: boolean }
+	| { kind: 'tree'; count: number; colour: string; trunk?: string }
+	| { kind: 'palm'; count: number; colour: string }
+	| { kind: 'bush'; count: number; colour: string }
+	| { kind: 'rock'; count: number; colour: string }
+	| { kind: 'reed'; count: number; colour: string }
+	| { kind: 'lily'; count: number; colour: string; flower?: string }
+	| { kind: 'fern'; count: number; colour: string }
+	| { kind: 'mushroom'; count: number; colour: string }
+	| { kind: 'volcano'; count: number; colour: string; glow: string }
+	| { kind: 'planet'; count: number; colours: string[]; ring?: string }
+	| { kind: 'snowman'; count: number; colour: string }
+	| { kind: 'igloo'; count: number; colour: string };
+
+/** Small things drifting in the air: falling snow or leaves, fireflies, twinkling stars, floating dust. */
+export type Drift = {
+	kind: 'snow' | 'leaves' | 'fireflies' | 'stars' | 'dust' | 'embers';
+	count: number;
+	colours: string[];
+};
+
+export type SceneConfig = {
+	/** The sky's colours, from the top of the screen to the horizon; and stars, a sun or a moon in it. */
+	sky: {
+		top: string;
+		horizon: string;
+		stars?: number;
+		sun?: { x: number; y: number; colour: string; size: number };
+	};
+	/** The colour that far things fade into, usually the horizon's. */
+	fog: string;
+	/** The ground, near and far, or none for space, where everything floats. */
+	ground?: { near: string; far: string; speckles?: string };
+	/** A strip of water across the ground, from depth `from` to `to`, such as a pond. */
+	water?: { colour: string; from: number; to: number };
+	/** Rows of hills on the horizon, from the nearest to the farthest. */
+	hills?: { colours: string[]; height: number; snow?: string };
+	props?: Prop[];
+	drift?: Drift;
+	/** The light: from where the sun shines, and how warm. */
+	light: { sun: [number, number, number]; colour: string; ambient: string };
+};
+
+/** The food a touch drops for the creatures, and what else a touch shows. */
+export type Touch = {
+	/** The food's colour, and its look: a pellet, a carrot, a leaf, or a little star. */
+	food: { colours: string[]; look: 'pellet' | 'carrot' | 'leaf' | 'star' };
+	/** What bursts where a finger touches. */
+	burst: 'snow' | 'leaves' | 'sparkles' | 'ripple' | 'dust';
+};
+
+/** A world's name, its species' names, and a sentence for screen readers when a creature arrives. */
+export type WorldCopy = {
+	name: string;
+	/** Each species' name, by its id: a sheet's title. */
+	species: Record<string, string>;
+	/** Said when a child's drawing of the species with this id arrives. */
+	arrived: (id: string) => string;
+	/**
+	 * The last of a sheet's three steps, which the porthole also says once a creature is in, such as "Pliva!"
+	 * in the sea. Land worlds without one say that the drawing comes alive.
+	 */
+	alive?: string;
+};
+
+export type World = {
+	id: WorldId;
+	/** An emoji for the world, for grown-ups choosing one in the settings. */
+	emoji: string;
+	copy: { hr: WorldCopy; en: WorldCopy };
+	species: Figure[];
+};
+
+export type LandWorld = Omit<World, 'species'> & {
+	species: LandSpecies[];
+	scene: SceneConfig;
+	touch: Touch;
+};

@@ -5,7 +5,7 @@
 
 import { AR } from './aruco/aruco.js';
 import type { Pt } from './art.ts';
-import type { Species } from '#lib/sea/species.ts';
+import type { Figure as Species } from '#lib/worlds/types.ts';
 
 export const PAGE = { w: 297, h: 210 };
 

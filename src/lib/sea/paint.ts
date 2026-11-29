@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { rasterize, type Shape } from './mesh.ts';
 import { ART, artSvg } from '#lib/paper/sheet.ts';
-import type { Species } from './species.ts';
+import type { Figure as Species } from '#lib/worlds/types.ts';
 
 const palettes = [
 	['#ff5a5f', '#ffc54d', '#3fb8ff', '#6fd36f', '#ff6fb1'],
