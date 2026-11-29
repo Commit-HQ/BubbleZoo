@@ -44,8 +44,3 @@ const homes = new Map(worlds.flatMap((world) => world.species.map((s) => [s.id, 
 export function worldOf(id: string): World {
 	return homes.get(id) ?? sea;
 }
-
-/** The colours a world is shown in where it's chosen: its sky's, from the top down. */
-export function skyOf(world: World): [string, string] {
-	return isLand(world) ? [world.scene.sky.top, world.scene.sky.horizon] : ['#3fa9d8', '#06244f'];
-}
