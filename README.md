@@ -31,10 +31,10 @@ BubbleZoo is a sister of [BubbleBoard](https://github.com/Commit-HQ/BubbleBoard)
 - 👆 **Many fingers at once.** Touch to drop food (fish food, carrots, crumbs, acorns, leaves, or little stars), drag to make a current or a wind, and touch a creature to play.
 - ✍️ **The child's name**, as they wrote it, goes along above their creature. Nothing reads it.
 - 🌊 **Never an empty world:** a few creatures coloured by the computer play until the children's own arrive.
-- 🏡 **Room for a whole group.** A world holds 24 children's creatures, spread across the screen. When it's full, the one that has been there longest says goodbye and goes home to its sheet, and showing the sheet again brings it back.
+- 🏡 **Room for a whole group.** A world holds 24 children's creatures, spread across the screen, or 12 or 36 for a smaller or bigger screen, and they can be made smaller or bigger. When it's full, the one that has been there longest says goodbye and goes home to its sheet, and showing the sheet again brings it back.
 - 📴 **Works without the internet**, once it has been opened, and installs on boards, tablets, and computers.
 - 🔒 **Nothing is kept or sent.** The camera's picture is looked at on the device, and the creatures live only in the open page.
-- ⚙️ **Settings for grown-ups**, behind an easy sum: the world, sounds, the camera, full screen, printing the sheets, and a sheet from a photo.
+- ⚙️ **Settings for grown-ups**, behind an easy sum: the world, how many creatures and how big, sounds, the camera, full screen, printing the sheets, and a sheet from a photo.
 - 🌍 **Croatian and English**, on the screen and on the sheets.
 
 ## Run it locally
