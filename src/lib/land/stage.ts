@@ -4,7 +4,7 @@
 // It works as the sea's Aquarium does, so the page can hold either.
 
 import * as THREE from 'three';
-import { audio, boing, growl, pentatonic, pop, tone, wake } from '#lib/media/sound.ts';
+import { audio, boing, buzz, growl, knock, pentatonic, pop, tone, wake } from '#lib/media/sound.ts';
 import { buildShape, type Shape } from '#lib/sea/mesh.ts';
 import { fakeColouring, finish, mulberry, nameSprite, toTexture } from '#lib/sea/paint.ts';
 import { goingHome, makingWay, ROOM } from '#lib/worlds/room.ts';
@@ -348,6 +348,9 @@ export class Stage implements Field {
 			this.shake = 0.6;
 			this.safe(growl);
 		} else if (reaction === 'jump' || reaction === 'flip' || reaction === 'roll') this.safe(boing);
+		else if (reaction === 'hide') this.safe(knock);
+		// As long as the mosquito's loops (critter.ts: LOOPING of its 2.6 seconds).
+		else if (reaction === 'buzz') this.safe(() => buzz(1.8));
 		else if (reaction !== 'grow') this.safe(pop);
 	}
 

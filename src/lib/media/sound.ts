@@ -178,3 +178,80 @@ export function boing() {
 		// Silence is fine.
 	}
 }
+
+/** A shell's knock: a short, hollow note like a wood block's, for a turtle drawing into its shell. */
+export function knock() {
+	try {
+		const output = audio();
+		const start = output.currentTime;
+		for (const [frequency, gain, decay] of [
+			[420, 0.28, 0.12],
+			[1180, 0.1, 0.05]
+		]) {
+			const oscillator = output.createOscillator();
+			oscillator.frequency.setValueAtTime(frequency * 1.15, start);
+			oscillator.frequency.exponentialRampToValueAtTime(frequency, start + 0.03);
+			const volume = output.createGain();
+			volume.gain.setValueAtTime(gain, start);
+			volume.gain.exponentialRampToValueAtTime(0.0001, start + decay);
+			oscillator.connect(volume).connect(output.destination);
+			oscillator.start(start);
+			oscillator.stop(start + decay + 0.02);
+		}
+	} catch {
+		// Silence is fine.
+	}
+}
+
+/**
+ * A mosquito's buzz: a thin, wavering hum that rises and falls with its two loops, `length` seconds long, and
+ * then a kiss, a quick little smack.
+ */
+export function buzz(length = 1.8) {
+	try {
+		const output = audio();
+		const start = output.currentTime;
+		const oscillator = output.createOscillator();
+		oscillator.type = 'sawtooth';
+		oscillator.frequency.setValueAtTime(430, start);
+		for (const [at, frequency] of [
+			[0.25, 620],
+			[0.5, 440],
+			[0.75, 640],
+			[1, 450]
+		])
+			oscillator.frequency.linearRampToValueAtTime(frequency, start + at * length);
+		const wobble = output.createOscillator();
+		wobble.frequency.value = 11;
+		const depth = output.createGain();
+		depth.gain.value = 18;
+		wobble.connect(depth).connect(oscillator.frequency);
+		const filter = output.createBiquadFilter();
+		filter.type = 'bandpass';
+		filter.frequency.value = 1300;
+		filter.Q.value = 1.4;
+		const volume = output.createGain();
+		volume.gain.setValueAtTime(0.0001, start);
+		volume.gain.exponentialRampToValueAtTime(0.09, start + 0.08);
+		volume.gain.setValueAtTime(0.09, start + length - 0.15);
+		volume.gain.exponentialRampToValueAtTime(0.0001, start + length);
+		oscillator.connect(filter).connect(volume).connect(output.destination);
+		for (const source of [oscillator, wobble]) {
+			source.start(start);
+			source.stop(start + length + 0.05);
+		}
+		const kiss = output.createOscillator();
+		const smack = output.createGain();
+		const at = start + length + 0.08;
+		kiss.frequency.setValueAtTime(700, at);
+		kiss.frequency.exponentialRampToValueAtTime(1800, at + 0.05);
+		smack.gain.setValueAtTime(0.0001, start);
+		smack.gain.setValueAtTime(0.22, at);
+		smack.gain.exponentialRampToValueAtTime(0.0001, at + 0.07);
+		kiss.connect(smack).connect(output.destination);
+		kiss.start(at);
+		kiss.stop(at + 0.08);
+	} catch {
+		// Silence is fine.
+	}
+}

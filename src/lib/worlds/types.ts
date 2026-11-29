@@ -66,9 +66,22 @@ export type Motion = {
 	facesRight?: boolean;
 };
 
-/** What a creature does when a child touches it. */
+/**
+ * What a creature does when a child touches it. `hide` draws its legs, head and tail in, as a turtle into its
+ * shell; `buzz` loops the loop twice in the air and blows a kiss, as a mosquito.
+ */
 export type Reaction =
-	'jump' | 'spin' | 'flip' | 'roll' | 'wiggle' | 'grow' | 'dash' | 'hide' | 'glow' | 'roar';
+	| 'jump'
+	| 'spin'
+	| 'flip'
+	| 'roll'
+	| 'wiggle'
+	| 'grow'
+	| 'dash'
+	| 'hide'
+	| 'glow'
+	| 'roar'
+	| 'buzz';
 
 /** A species of a land world: its drawing, and how it moves and plays. */
 export type LandSpecies = Figure & { motion: Motion; reaction: Reaction };

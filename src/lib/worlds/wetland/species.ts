@@ -544,7 +544,7 @@ const mosquito: LandSpecies = {
 	zone: [0.25, 0.75],
 	rig: {},
 	motion: { way: 'fly', rate: 5, wing: [500, 196], facesRight: true },
-	reaction: 'dash'
+	reaction: 'buzz'
 };
 
 export const species: LandSpecies[] = [frog, duck, stork, dragonfly, pondTurtle, mosquito];

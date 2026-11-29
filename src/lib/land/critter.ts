@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import type { Shape } from '#lib/sea/mesh.ts';
 import type { LandSpecies, Reaction } from '#lib/worlds/types.ts';
-import type { Food, Particles } from './particles.ts';
+import { Kind, type Food, type Particles } from './particles.ts';
 
 const vertexShader = /* glsl */ `
 uniform float uInflate;
@@ -26,6 +26,7 @@ uniform float uWag;
 uniform float uWagAmp;
 uniform vec4 uHead;
 uniform float uNod;
+uniform vec2 uTuck;
 
 varying vec2 vUv;
 varying vec3 vNormal;
@@ -39,6 +40,7 @@ vec3 rotateZ(vec3 p, vec2 centre, float angle) {
 }
 
 vec3 deform(vec3 p) {
+	vec3 o = p;
 	p.z *= uInflate;
 	// Legs: below the leg line, the front and back halves (or, seen from the front, left and right) step in turn,
 	// more towards the feet.
@@ -73,6 +75,26 @@ vec3 deform(vec3 p) {
 		float k = clamp((p.x - uHead.x) * uHead.z / uHead.w, 0.0, 1.0);
 		if (uLegs > -9.0) k *= smoothstep(uLegs - 0.03, uLegs + 0.03, p.y);
 		p = rotateZ(p, uHead.xy, uNod * k);
+	}
+	// Into its shell (x for the legs and the tail, y for the head): beyond the leg line, the neck and the tail's
+	// root, a part draws in to where it joins the body and thins to nothing, so only the shell is left.
+	if (uTuck.x + uTuck.y > 0.0) {
+		float above = uLegs > -9.0 ? smoothstep(uLegs - 0.015, uLegs + 0.015, o.y) : 1.0;
+		if (uLegs > -9.0) {
+			float t = uTuck.x * (1.0 - above);
+			p.y = mix(p.y, uLegs, t);
+			p.z *= 1.0 - t;
+		}
+		if (uHead.w > 0.0) {
+			float t = uTuck.y * smoothstep(0.0, 0.02, (o.x - uHead.x) * uHead.z) * above;
+			p.x = mix(p.x, uHead.x, t);
+			p.z *= 1.0 - t;
+		}
+		if (uTail.w > 0.0) {
+			float t = uTuck.x * smoothstep(0.0, 0.02, (o.x - uTail.x) * uTail.z) * above;
+			p.x = mix(p.x, uTail.x, t);
+			p.z *= 1.0 - t;
+		}
 	}
 	// Squash and stretch about the feet, as it lands from a hop or gets ready for one.
 	p.y = uFeet + (p.y - uFeet) * (1.0 - uSquash);
@@ -161,7 +183,11 @@ const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
 
-type Action = { kind: Reaction; time: number; length: number; from: THREE.Vector3 };
+/** What a touch set going: for a loop-the-loop, `from` is where it began, and `up` whether it loops up or down. */
+type Action = { kind: Reaction; time: number; length: number; from: THREE.Vector3; up?: number };
+
+/** The part of a mosquito's buzz spent looping the loop; it hovers and blows its kiss after. */
+const LOOPING = 0.7;
 
 let serial = 0;
 
@@ -216,6 +242,7 @@ export function critterMaterial(species: LandSpecies, shape: Shape, map: THREE.T
 			uWagAmp: { value: motion.wag ?? 1 },
 			uHead: { value: head },
 			uNod: { value: 0 },
+			uTuck: { value: new THREE.Vector2() },
 			uGlow: { value: 0 },
 			uFade: { value: 1 },
 			uSun: { value: new THREE.Vector3(0.3, 0.9, 0.5) },
@@ -403,11 +430,17 @@ export class Critter {
 			wiggle: 0.9,
 			grow: 1.2,
 			dash: 1.4,
-			hide: 2.2,
+			hide: 3.4,
 			glow: 2.4,
-			roar: 1.6
+			roar: 1.6,
+			buzz: 2.6
 		}[reaction];
 		this.action = { kind: reaction, time: 0, length, from: at.clone() };
+		if (reaction === 'buzz') {
+			// The loops start where it is, and go down instead of up when there's no room above it.
+			this.action.from.copy(this.position);
+			this.action.up = this.position.y + 2 * this.loopRadius() > AIR[1] ? -1 : 1;
+		}
 		if (reaction === 'dash') {
 			const away = tmp.copy(this.position).sub(at).setY(0);
 			if (away.lengthSq() < 1e-4) away.set(Math.random() - 0.5, 0, 0);
@@ -612,13 +645,16 @@ export class Critter {
 		this.apart(field, want);
 		const leaving = this.mode === 'leave';
 		const resting = !food && !leaving && this.rest > 0;
+		// Drawn into its shell, it stops where it is.
+		const hiding = this.action?.kind === 'hide';
 		this.rest -= dt;
 		if (this.rest < -6 - Math.random() * 6) this.rest = 1 + Math.random() * 2;
-		const speed = resting
-			? 0
-			: this.cruise * (food || leaving ? 1.4 : 1) * Math.min(1, distance / 0.6);
+		const speed =
+			resting || hiding
+				? 0
+				: this.cruise * (food || leaving ? 1.4 : 1) * Math.min(1, distance / 0.6);
 		if (this.action?.kind !== 'dash')
-			this.velocity.lerp(want.multiplyScalar(speed), Math.min(1, dt * 3));
+			this.velocity.lerp(want.multiplyScalar(speed), Math.min(1, dt * (hiding ? 12 : 3)));
 		this.position.addScaledVector(this.velocity, dt).addScaledVector(this.push.setY(0), dt);
 		this.keepIn(field);
 		// A paddler sits low in the water, which hides its feet.
@@ -683,6 +719,26 @@ export class Critter {
 	}
 
 	private fly(dt: number, field: Field) {
+		const action = this.action;
+		if (action?.kind === 'buzz') {
+			const end = action.length * LOOPING;
+			if (action.time < end) return this.loopTheLoop(dt, action, end);
+			// Back where it began, it blows a kiss: a big heart from its nose, floating up, and little ones around it.
+			if (action.time - dt < end) {
+				const nose = this.mouthWorld(tmp2);
+				field.particles.add(Kind.Heart, nose, '#ff5fa8', {
+					velocity: tmp.set(0, 0.9, 0.2),
+					size: 1.1,
+					grow: 0.5,
+					life: 1.8,
+					drag: 0.6
+				});
+				field.particles.burst(Kind.Heart, nose, ['#ff6fb1', '#ff8fa3'], 5, {
+					size: 0.45,
+					speed: 1.2
+				});
+			}
+		}
 		this.targetTime -= dt;
 		if (this.targetTime <= 0 || this.position.distanceTo(this.target) < 0.8) this.pickTarget(field);
 		const food = this.mode === 'live' ? this.nearestFood(field, 5) : undefined;
@@ -708,6 +764,34 @@ export class Critter {
 		)
 			this.dead = true;
 	}
+
+	/** How big a mosquito's loops are, for its size. */
+	private loopRadius() {
+		return 0.45 + this.scale * 0.25;
+	}
+
+	/**
+	 * Twice round a loop in the air, nose first, like a little plane, and back to where it began. The body turns
+	 * with the loop, in `animate`; the wings blur as it goes.
+	 */
+	private loopTheLoop(dt: number, action: Action, end: number) {
+		const turn = ease(action.time / end) * Math.PI * 4;
+		// Touched while turning round, it finishes the turn to the side it was nearest, as it loops.
+		const goal = Math.cos(this.yaw) >= 0 ? 0 : Math.PI;
+		this.yaw += clamp(wrap(goal - this.yaw), -dt * 8, dt * 8);
+		const ahead = this.facing * Math.cos(goal) >= 0 ? 1 : -1;
+		const up = action.up ?? 1;
+		const r = this.loopRadius();
+		this.position.set(
+			action.from.x + ahead * r * Math.sin(turn),
+			action.from.y + up * r * (1 - Math.cos(turn)) + Math.sin(this.age * 37) * 0.03,
+			action.from.z
+		);
+		this.velocity.set(0, 0, 0);
+		this.looped = up * turn;
+	}
+
+	private looped = 0;
 
 	private float(dt: number, field: Field) {
 		this.targetTime -= dt;
@@ -765,7 +849,9 @@ export class Critter {
 		u.uStep.value = this.stepClock;
 		u.uStride.value =
 			this.way === 'walk' || this.way === 'paddle' ? 0.06 * clamp(moving, 0, 1.2) : 0;
-		this.flapClock += dt * motion.rate * Math.PI * 2 * (this.way === 'fly' ? 1 : 0.3);
+		// A mosquito's wings blur as it buzzes about.
+		const buzzing = this.action?.kind === 'buzz' ? 2.2 : 1;
+		this.flapClock += dt * motion.rate * Math.PI * 2 * (this.way === 'fly' ? 1 : 0.3) * buzzing;
 		u.uFlap.value =
 			this.way === 'fly' || motion.wings || motion.wing
 				? Math.sin(this.flapClock) * (this.way === 'fly' ? 0.55 : 0.12)
@@ -788,6 +874,8 @@ export class Critter {
 		let extraRoll = 0;
 		let bounce = 0;
 		let grow = 1;
+		const tuck = u.uTuck.value as THREE.Vector2;
+		tuck.set(0, 0);
 		if (this.action) {
 			const k = this.action.time / this.action.length;
 			switch (this.action.kind) {
@@ -818,9 +906,28 @@ export class Critter {
 				case 'grow':
 					grow = 1 + Math.sin(k * Math.PI) * 0.45;
 					break;
-				case 'hide':
-					squash = (k < 0.15 ? k / 0.15 : k > 0.75 ? (1 - k) / 0.25 : 1) * 0.45;
+				case 'hide': {
+					// In at once, a while inside, the head peeping out halfway to look around, and then all out again.
+					const t = this.action.time;
+					const limbs = k < 0.06 ? ease(k / 0.06) : k < 0.8 ? 1 : 1 - ease((k - 0.8) / 0.2);
+					const head =
+						k < 0.06
+							? ease(k / 0.06)
+							: k < 0.56
+								? 1
+								: k < 0.64
+									? 1 - 0.5 * ease((k - 0.56) / 0.08)
+									: k < 0.8
+										? 0.5
+										: 0.5 * (1 - ease((k - 0.8) / 0.2));
+					tuck.set(limbs, head);
+					// Without its legs, the shell comes down to the ground, and rocks a little as it lands.
+					const legs = u.uLegs.value as number;
+					if (legs > -9) bounce = -limbs * (legs - this.feet) * this.scale;
+					extraRoll = t > 0.2 ? Math.sin((t - 0.2) * 16) * 0.06 * Math.exp(-(t - 0.2) * 3) : 0;
+					if (k > 0.64 && k < 0.8) u.uNod.value = Math.sin((k - 0.64) * 40) * 0.12 * this.facing;
 					break;
+				}
 				case 'glow':
 					glow = Math.sin(Math.min(1, k * 4) * Math.PI * 0.5) * (1 - k);
 					break;
@@ -829,6 +936,9 @@ export class Critter {
 					extraRoll = Math.sin(k * Math.PI * 10) * 0.05 * (1 - k);
 					// The head goes up as it roars, whichever way the drawing faces.
 					u.uNod.value = 0.25 * this.facing * Math.sin(Math.min(1, k * 2) * Math.PI);
+					break;
+				case 'buzz':
+					if (k < LOOPING) extraRoll = this.looped;
 					break;
 				case 'dash':
 					break;
