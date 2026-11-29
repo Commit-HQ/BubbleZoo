@@ -19,7 +19,7 @@
 
 Children colour a sea creature on a printed sheet, with crayons, at the table. Then they hold the sheet up to the camera in the corner of the big screen: the round window outlines it, a ring fills while they hold still, it snaps, and their fish leaps out of the window and swims away in their colours, with the name they wrote above it. A touch on the water drops food that the creatures race to eat, a finger dragged through it makes a current, and a creature that's touched plays: the fish darts off, the dolphin flips, the octopus inks, the jellyfish glows.
 
-The sea is one of six worlds. In winter a penguin waddles and a snowman hops; at Kopački rit a frog jumps, a stork wades, and a mosquito buzzes; in space a rocket and a UFO float; in the forest a hedgehog rolls and a fox dashes off; and among the dinosaurs a T-rex roars until the ground shakes. A grown-up chooses the world, and each has its own sheets to print.
+The sea is one of six worlds. In winter a penguin waddles and a snowman hops; at Kopački rit a frog jumps, a stork wades, and a mosquito buzzes; in space a rocket and a UFO float; in the forest a hedgehog rolls and a fox dashes off; and among the dinosaurs a T-rex roars until the ground shakes. A grown-up chooses the world, or a child's sheet takes the screen to its own, and each world keeps its creatures while BubbleZoo is open.
 
 BubbleZoo is a sister of [BubbleBoard](https://github.com/Commit-HQ/BubbleBoard), [BubbleCam](https://github.com/Commit-HQ/BubbleCam), and BubbleTale, made for kindergartens and their smart boards, and for any screen with a camera. No sign-ups, no ads, no tracking, and nothing ever leaves the device.
 
@@ -34,7 +34,7 @@ BubbleZoo is a sister of [BubbleBoard](https://github.com/Commit-HQ/BubbleBoard)
 - 🏡 **Room for a whole group.** A world holds 24 children's creatures, spread across the screen, or 12 or 36 for a smaller or bigger screen, and they can be made smaller or bigger. When it's full, the one that has been there longest says goodbye and goes home to its sheet, and showing the sheet again brings it back.
 - 📴 **Works without the internet**, once it has been opened, and installs on boards, tablets, and computers.
 - 🔒 **Nothing is kept or sent.** The camera's picture is looked at on the device, and the creatures live only in the open page.
-- ⚙️ **Settings for grown-ups**, behind an easy sum: the world, how many creatures and how big, sounds, the camera, full screen, printing the sheets, and a sheet from a photo.
+- ⚙️ **Settings for grown-ups**, behind an easy sum: the world and whether a sheet opens its own, how many creatures and how big, sounds, the camera, full screen, printing the sheets, and a sheet from a photo.
 - 🌍 **Croatian and English**, on the screen and on the sheets.
 
 ## Run it locally
