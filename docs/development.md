@@ -70,6 +70,14 @@ magick favicon-64.png -define icon:auto-resize=32,16 static/favicon.ico
 
 `src/lib/assets/share.jpg`, the link preview, is the sea with the logo and the name, 1200 by 630 pixels; take it again when either changes.
 
+### The worlds' pictures
+
+The settings show each world as a picture (`src/lib/assets/worlds/`, used by `src/lib/app/WorldChoice.svelte`): the world as it opens, with its sample creatures, taken in headless Chrome at 1600 by 900 pixels about ten seconds after it opens, with the porthole and the cog hidden, cut to its middle and made a 480 by 270 WebP. Take a world's picture again when its look changes; a new world needs one, or the type check fails. With a screenshot `winter.png`:
+
+```sh
+magick winter.png -gravity center -crop 1280x720+0+40 +repage -resize 480x270 -quality 82 src/lib/assets/worlds/winter.webp
+```
+
 ## Releasing
 
 Features collect on `main` and go out together as a version: `0.1.1` for fixes, `0.2.0` for new features. The privacy page's footer shows the version, and links to [CHANGELOG.md](../CHANGELOG.md) as it was at that version's tag.

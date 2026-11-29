@@ -34,7 +34,6 @@ Why BubbleZoo behaves the way it does. Each entry is a decision the code alone d
 
 ## The sea
 
-- **One sea, about 30 drawings.** More would crowd the screen and slow a board's graphics; when the sea is full, the oldest drawing swims away as a new one arrives.
 - **Each kind moves its own way**: a fish wiggles and schools, a dolphin glides and flips, an octopus and a jellyfish pulse, a turtle paddles slowly, a seahorse bobs. Side-drawn creatures swim side-on, so the children always see the side they coloured; front-drawn ones always face them.
 - **A sea that keeps up with the board.** The renderer lowers its resolution when frames are slow and raises it when they're quick, and never draws more than 2560 pixels across, which no one can tell from a 4K board's full resolution at a classroom's distance.
 
@@ -46,7 +45,16 @@ Why BubbleZoo behaves the way it does. Each entry is a decision the code alone d
 - **Each world says its own word** for a creature come alive, on its sheets and in the porthole: the sea's creatures swim, space's fly, and the others come alive.
 - **Each world feeds its creatures something of its own**: carrots in the snow, crumbs at the pond, acorns and berries in the forest, leaves for the dinosaurs, and little stars in space, which the creatures float to.
 - **A world is data** ([ADR 0003](adr/0003-worlds-are-data.md)): its drawings, how they move, its scene, and its touch, which one engine draws. A new world needs drawings and a description, not code.
-- **Six creatures a world**, each moving differently, so children can tell them apart on the screen; Kopački rit has five, since a carp sat upright on the water like a duck. Its number, 17, is free for a sixth.
+- **Six creatures a world**, each moving differently, so children can tell them apart on the screen. Kopački rit's sixth is a mosquito, the rit's best-known neighbour, made friendly, with a big eye and a smile; a carp was tried first, and sat upright on the water like a duck.
+
+## How long a creature stays
+
+- **Until its place is needed, not for a set time.** A world holds 24 of the children's creatures, enough for a whole group to have one each. When one more arrives, the creature that has been there longest goes home. A clock was weighed and left: creatures that left after so many minutes would be gone when the parents come at the end of the day, and still wouldn't stop a crowd when twenty sheets are shown in ten minutes. A count stops the crowd exactly, and keeps the morning's creatures until the afternoon's need their places.
+- **24, not 30.** With 30 the creatures heaped up and hid each other, and every one more costs a board's graphics a little; at 24, spread out, every drawing can still be found on the screen.
+- **Spread out, not heaped up.** Each creature chooses where to go next among a few places it might go, taking the one with the fewest creatures near it on the screen, so a full world spreads across the screen instead of heaping up in its middle.
+- **It says goodbye.** A child's creature doesn't vanish: its name shows, it jumps, or loops in the air, hearts rise, two notes fall, and it goes off by the nearest side. The child whose creature it is sees that it went, and where.
+- **It goes home to its sheet.** The drawing is on the paper, so nothing is lost: showing the sheet again brings the creature back, and the next one that has been there longest goes instead.
+- **Not the one being played with.** A creature a child touched in the last 30 seconds is passed over, and the next goes, so a creature isn't taken from under a finger. If every creature is being played with, the one that has been there longest goes anyway.
 
 ## Privacy
 
@@ -56,7 +64,7 @@ Why BubbleZoo behaves the way it does. Each entry is a decision the code alone d
 
 ## For grown-ups
 
-- **Settings behind a sum** from the times table, as in BubbleCam and BubbleTale, opened from a small cog in the corner opposite the porthole, so children at the board don't wander into them.
+- **Settings behind a sum**, an addition within ten such as 3 + 4, as in BubbleCam, opened from a small cog in the corner opposite the porthole, so children at the board don't wander into them. A grown-up answers it at a glance; a child who touches the cog by chance doesn't get past it, since the answer is typed.
 - **The sheets open in a new tab.** The sea lives in its page, so leaving it would let its creatures go; printing happens beside it.
 - **Full screen and an awake screen.** A board shows the sea best without the browser's bars, which a grown-up turns on in the settings, and the sea keeps the screen from dimming while it's in view.
 - **Updates wait for the next opening.** A new version of the site never reloads an open sea; it comes the next time the sea is opened.
