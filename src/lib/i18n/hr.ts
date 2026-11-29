@@ -220,7 +220,10 @@ export const hr: Messages = {
 		world: {
 			unsupported:
 				'Ovaj preglednik ne može nacrtati BubbleZoo. Otvorite ga u novijem Chromeu, Edgeu, Firefoxu ili Safariju.',
-			settings: 'Postavke'
+			settings: 'Postavke',
+			worlds: 'Svjetovi',
+			previous: (world: string) => `Prethodni svijet: ${world}`,
+			next: (world: string) => `Sljedeći svijet: ${world}`
 		},
 		porthole: {
 			label: 'Kamera',
@@ -260,6 +263,10 @@ export const hr: Messages = {
 			follow: {
 				title: 'Bojanka vodi u svoj svijet',
 				hint: 'Kad dijete pokaže bojanku iz drugog svijeta, ekran prijeđe u taj svijet i stvorenje stigne tamo. Kad je isključeno, prozorčić kaže gdje stvorenje živi.'
+			},
+			arrows: {
+				title: 'Strelice za svjetove',
+				hint: 'Strelice u gornjem kutu ekrana jednim dodirom mijenjaju svijet, pa svjetove može listati i dijete. Stvorenja svakog svijeta čekaju dok se ne vrati.'
 			},
 			room: {
 				title: 'Koliko stvorenja odjednom',

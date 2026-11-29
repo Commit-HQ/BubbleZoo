@@ -119,6 +119,12 @@
 				checked={settings.follow}
 				onchange={(follow) => onchange({ ...settings, follow })}
 			/>
+			<Switch
+				title={t.settings.arrows.title}
+				hint={t.settings.arrows.hint}
+				checked={settings.arrows}
+				onchange={(arrows) => onchange({ ...settings, arrows })}
+			/>
 			<div class="grid gap-5">
 				<Choice
 					name="room"

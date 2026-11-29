@@ -13,6 +13,8 @@ export type Settings = {
 	world: WorldId;
 	/** Whether a sheet from another world opens its world, rather than being told where it lives. */
 	follow: boolean;
+	/** Whether arrows high in a corner of the screen go from world to world with a touch. */
+	arrows: boolean;
 	/** How many of the children's creatures the world holds at once (src/lib/worlds/room.ts). */
 	room: Room;
 	/** How big the creatures are: smaller leaves room for more on a big board. */
@@ -24,6 +26,7 @@ export const defaults: Settings = {
 	camera: null,
 	world: 'sea',
 	follow: true,
+	arrows: false,
 	room: ROOM,
 	size: 'medium'
 };
@@ -48,6 +51,7 @@ export function readSettings(kept: string | null): Settings {
 				: defaults.camera,
 		world: isWorld(found.world) ? found.world : defaults.world,
 		follow: typeof found.follow === 'boolean' ? found.follow : defaults.follow,
+		arrows: typeof found.arrows === 'boolean' ? found.arrows : defaults.arrows,
 		room: ROOMS.find((room) => room === found.room) ?? defaults.room,
 		size:
 			typeof found.size === 'string' && Object.hasOwn(SIZES, found.size)

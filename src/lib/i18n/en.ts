@@ -238,7 +238,10 @@ export const en = {
 		world: {
 			unsupported:
 				'This browser can’t draw BubbleZoo. Open it in a recent Chrome, Edge, Firefox, or Safari.',
-			settings: 'Settings'
+			settings: 'Settings',
+			worlds: 'Worlds',
+			previous: (world: string) => `Previous world: ${world}`,
+			next: (world: string) => `Next world: ${world}`
 		},
 		/** The round camera window, where a child shows a coloured sheet. */
 		porthole: {
@@ -281,6 +284,10 @@ export const en = {
 			follow: {
 				title: 'A sheet opens its world',
 				hint: 'When a child shows a sheet from another world, the screen goes to that world, and its creature arrives there. Turned off, the window says where the creature lives.'
+			},
+			arrows: {
+				title: 'Arrows to change worlds',
+				hint: 'Arrows high in the corner of the screen change the world with a touch, so a child can flip through the worlds too. Each world’s creatures wait until it’s back.'
 			},
 			room: {
 				title: 'How many creatures at once',

@@ -11,7 +11,7 @@
 	import type { Scanned } from '#lib/paper/scanner.ts';
 	import type { Aquarium, Drawing as SeaDrawing } from '#lib/sea/aquarium.ts';
 	import type { Stage } from '#lib/land/stage.ts';
-	import { isLand, isWorld, worldById, worldOf, type WorldId } from '#lib/worlds/index.ts';
+	import { isLand, isWorld, worldById, worldOf, worlds, type WorldId } from '#lib/worlds/index.ts';
 	import { SIZES } from '#lib/worlds/room.ts';
 	import type { PageProps } from './$types';
 
@@ -21,7 +21,8 @@
 	// over it, and the sheets open in a new tab. three.js and the world load after the first paint, which shows
 	// the world's words on its colours. ?world= in the address opens a world for trying, without keeping it.
 	// Only one world is on the screen at a time, but every world keeps its children's creatures while the page is
-	// open (keepsakes.ts), so a sheet from another world can take the screen there, and back.
+	// open (keepsakes.ts), so a sheet from another world can take the screen there, and back, and so can the
+	// arrows in the corner, when a grown-up turns them on.
 	let { data }: PageProps = $props();
 	const t = $derived(messages[data.locale]);
 
@@ -49,8 +50,16 @@
 			? `linear-gradient(${world.scene.sky.top}, ${world.scene.sky.horizon})`
 			: undefined;
 	});
+	/** The world on the screen, or the one about to be. */
+	const here = $derived(shown ?? settings.world);
 	/** The words of the world on the screen: what it says while it opens, what it does, its creatures' names. */
-	const words = $derived(t.worlds[shown ?? settings.world]);
+	const words = $derived(t.worlds[here]);
+	/** The worlds a step back and a step on from the one on the screen, round and round, for the arrows. */
+	const along = $derived.by(() => {
+		const at = worlds.findIndex((world) => world.id === here);
+		const step = (by: number) => worlds[(at + by + worlds.length) % worlds.length].id;
+		return { previous: step(-1), next: step(1) };
+	});
 	let opening = 0;
 	/** Sheets caught before the world was ready, which come in once it is. */
 	const waiting: [Scanned, { x: number; y: number }][] = [];
@@ -212,15 +221,54 @@
 		/>
 	{/if}
 
-	<!-- For grown-ups, behind a sum: small and out of the way, high in a corner, far from the porthole. -->
-	<button
-		type="button"
-		class="fixed top-[max(0.75rem,env(safe-area-inset-top))] right-[max(0.75rem,env(safe-area-inset-right))] z-30 grid size-12 place-items-center rounded-full bg-black/25 text-white/80 ring-1 ring-white/20 backdrop-blur transition hover:bg-black/40 hover:text-white"
-		aria-label={t.app.world.settings}
-		onclick={() => (settingsOpen = true)}
+	<div
+		class="fixed top-[max(0.75rem,env(safe-area-inset-top))] right-[max(0.75rem,env(safe-area-inset-right))] z-30 flex items-center gap-3"
 	>
-		<Icon name="settings" class="size-6" />
-	</button>
+		<!-- When a grown-up turns them on: a world back or on with a touch, and a dot for each world, so anyone can
+		     see how many there are and which one this is. -->
+		{#if settings.arrows}
+			<div
+				role="group"
+				aria-label={t.app.world.worlds}
+				class="flex h-12 items-center rounded-full bg-black/25 text-white/85 ring-1 ring-white/20 backdrop-blur"
+			>
+				<button
+					type="button"
+					class="grid size-12 place-items-center rounded-full transition hover:bg-white/15 hover:text-white"
+					aria-label={t.app.world.previous(t.worlds[along.previous].name)}
+					onclick={() => change({ ...settings, world: along.previous })}
+				>
+					<Icon name="chevronLeft" class="size-7" />
+				</button>
+				<span class="flex gap-1.5 px-0.5" aria-hidden="true">
+					{#each worlds as world (world.id)}
+						<span
+							class={world.id === here
+								? 'size-2 rounded-full bg-white'
+								: 'size-2 rounded-full bg-white/35'}
+						></span>
+					{/each}
+				</span>
+				<button
+					type="button"
+					class="grid size-12 place-items-center rounded-full transition hover:bg-white/15 hover:text-white"
+					aria-label={t.app.world.next(t.worlds[along.next].name)}
+					onclick={() => change({ ...settings, world: along.next })}
+				>
+					<Icon name="chevronRight" class="size-7" />
+				</button>
+			</div>
+		{/if}
+		<!-- For grown-ups, behind a sum: small and out of the way, high in a corner, far from the porthole. -->
+		<button
+			type="button"
+			class="grid size-12 place-items-center rounded-full bg-black/25 text-white/80 ring-1 ring-white/20 backdrop-blur transition hover:bg-black/40 hover:text-white"
+			aria-label={t.app.world.settings}
+			onclick={() => (settingsOpen = true)}
+		>
+			<Icon name="settings" class="size-6" />
+		</button>
+	</div>
 </div>
 
 {#if settingsOpen}
