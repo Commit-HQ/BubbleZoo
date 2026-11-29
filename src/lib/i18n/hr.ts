@@ -134,14 +134,16 @@ export const hr: Messages = {
 				duck: 'Patka',
 				stork: 'Roda',
 				dragonfly: 'Vretenac',
-				'pond-turtle': 'Barska kornjača'
+				'pond-turtle': 'Barska kornjača',
+				mosquito: 'Komarac'
 			},
 			arrived: {
 				frog: 'Stigla je nova žaba.',
 				duck: 'Stigla je nova patka.',
 				stork: 'Stigla je nova roda.',
 				dragonfly: 'Stigao je novi vretenac.',
-				'pond-turtle': 'Stigla je nova barska kornjača.'
+				'pond-turtle': 'Stigla je nova barska kornjača.',
+				mosquito: 'Stigao je novi komarac.'
 			}
 		},
 		space: {

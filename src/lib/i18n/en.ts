@@ -83,14 +83,16 @@ const worlds: Record<WorldId, World> = {
 			duck: 'Duck',
 			stork: 'Stork',
 			dragonfly: 'Dragonfly',
-			'pond-turtle': 'Pond turtle'
+			'pond-turtle': 'Pond turtle',
+			mosquito: 'Mosquito'
 		},
 		arrived: {
 			frog: 'A new frog has arrived.',
 			duck: 'A new duck has arrived.',
 			stork: 'A new stork has arrived.',
 			dragonfly: 'A new dragonfly has arrived.',
-			'pond-turtle': 'A new pond turtle has arrived.'
+			'pond-turtle': 'A new pond turtle has arrived.',
+			mosquito: 'A new mosquito has arrived.'
 		}
 	},
 	space: {

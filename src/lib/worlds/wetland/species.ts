@@ -1,6 +1,5 @@
 // Kopački rit's creatures, in units of the 1000 × 560 drawing area: their
-// drawings for the sheets and bodies, how each moves, and what it does when touched. Numbers 12 to 16; 17, the
-// last of the wetland's block, is free.
+// drawings for the sheets and bodies, how each moves, and what it does when touched. Numbers 12 to 17.
 
 import { blob, circle, line, mirror, tube, tubeRings, type Pt } from '#lib/paper/art.ts';
 import type { LandSpecies } from '../types.ts';
@@ -461,4 +460,91 @@ const pondTurtle: LandSpecies = {
 	reaction: 'hide'
 };
 
-export const species: LandSpecies[] = [frog, duck, stork, dragonfly, pondTurtle];
+// Mosquito: the rit's best-known neighbour, made friendly. Flying, facing right, with a big round head and eye, a
+// smile, a long thin nose, a feeler with a fluffy tip, a striped body, and three thin legs hanging down. Only its
+// wing is higher than the wing's root (u 500, v 196), so only the wing buzzes.
+const mosquitoBody: Pt[] = [
+	[470, 312],
+	[360, 348],
+	[236, 384]
+];
+const mosquitoWing: Pt[] = [
+	[526, 238],
+	[536, 186],
+	[508, 126],
+	[452, 76],
+	[392, 56],
+	[358, 76],
+	[368, 124],
+	[410, 178],
+	[468, 226]
+];
+const mosquitoLeg = (from: Pt, knee: Pt, foot: Pt) => tube([from, knee, foot], 22, 18);
+
+const mosquito: LandSpecies = {
+	id: 'mosquito',
+	index: 17,
+	view: 'side',
+	shapes: [
+		blob([
+			[470, 246],
+			[540, 226],
+			[604, 248],
+			[630, 300],
+			[606, 352],
+			[540, 372],
+			[474, 356],
+			[446, 304]
+		]),
+		circle(706, 300, 92),
+		tube(mosquitoBody, 100, 48),
+		tube(
+			[
+				[790, 318],
+				[870, 340],
+				[950, 356]
+			],
+			26,
+			14
+		),
+		tube(
+			[
+				[770, 246],
+				[812, 222],
+				[846, 208]
+			],
+			16,
+			12
+		),
+		circle(852, 204, 18),
+		blob(mosquitoWing),
+		mosquitoLeg([590, 350], [646, 430], [664, 516]),
+		mosquitoLeg([540, 366], [548, 446], [532, 524]),
+		mosquitoLeg([486, 352], [444, 430], [418, 506])
+	],
+	details: [
+		...tubeRings(mosquitoBody, 100, 48, [0.28, 0.52, 0.76]),
+		// A vein along the wing, and a smile.
+		line([
+			[500, 200],
+			[452, 140],
+			[404, 92]
+		]),
+		line([
+			[690, 346],
+			[720, 366],
+			[754, 352]
+		])
+	],
+	eyes: [{ x: 730, y: 276, r: 40 }],
+	mouth: [950, 356],
+	size: 2.3,
+	thickness: 0.5,
+	speed: 1.15,
+	zone: [0.25, 0.75],
+	rig: {},
+	motion: { way: 'fly', rate: 5, wing: [500, 196], facesRight: true },
+	reaction: 'dash'
+};
+
+export const species: LandSpecies[] = [frog, duck, stork, dragonfly, pondTurtle, mosquito];
