@@ -223,6 +223,7 @@ export const DEPTH: [number, number] = [-4, 2.5];
 const tmp = new THREE.Vector3();
 const tmp2 = new THREE.Vector3();
 const want = new THREE.Vector3();
+const spot = new THREE.Vector3();
 
 const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
@@ -246,6 +247,8 @@ export class Creature {
 	mode: 'enter' | 'swim' | 'leave' = 'swim';
 	dead = false;
 	age = 0;
+	/** When a child last touched it, in the sea's seconds (src/lib/worlds/room.ts). */
+	touched = -Infinity;
 	/** Seconds left until the child's name above the creature disappears. */
 	nameTime = 0;
 	private yaw = 0;
@@ -312,16 +315,19 @@ export class Creature {
 		this.nameTime = 6;
 	}
 
-	leave() {
+	/** Swims off the nearest side of the screen; a child's creature says goodbye first, with its name showing. */
+	leave(goodbye = false) {
 		if (this.mode === 'leave') return;
 		this.mode = 'leave';
 		this.targetTime = 0;
+		if (goodbye) this.nameTime = 5;
 	}
 
 	/** A finger's touch: each species reacts in its own way, and the name shows if the child wrote one. */
 	react(at: THREE.Vector3, tank: Tank) {
 		if (this.mode !== 'swim') return;
 		this.nameTime = 4;
+		this.touched = tank.time;
 		const away = tmp.copy(this.position).sub(at).setZ(0);
 		if (away.lengthSq() < 1e-4) away.set(Math.random() - 0.5, 0.3, 0);
 		away.normalize();
@@ -415,14 +421,7 @@ export class Creature {
 		if (t > 2.6) {
 			const k = ease(clamp((t - 2.6) / 1.1, 0, 1));
 			scale = 1.8 - 0.8 * k;
-			if (!this.target.lengthSq() || t - dt <= 2.6) {
-				const half = tank.halfWidth(0);
-				this.target.set(
-					(Math.random() - 0.5) * half,
-					(Math.random() - 0.5) * 3,
-					-1 - Math.random() * 3
-				);
-			}
+			if (!this.target.lengthSq() || t - dt <= 2.6) this.pickTarget(tank, true);
 			this.position.lerpVectors(stage, this.target, k);
 			if (k >= 1) {
 				this.mode = 'swim';
@@ -434,13 +433,12 @@ export class Creature {
 		this.group.scale.setScalar(this.scale * scale);
 	}
 
-	private pickTarget(tank: Tank) {
-		const z = clamp(this.position.z + (Math.random() - 0.5) * 3.5, DEPTH[0], DEPTH[1]);
-		const half = tank.halfWidth(z) - this.scale * 0.6;
-		const [low, high] = this.species.zone;
-		const y0 = FLOOR + 0.7 + this.scale * 0.35;
-		const y1 = SURFACE - 1.0 - this.scale * 0.35;
-		const y = y0 + (y1 - y0) * (low + Math.random() * (high - low));
+	/**
+	 * Where it swims next: of a few places it might go, the one with the fewest creatures near it on the screen, so
+	 * a full sea spreads across the screen instead of heaping up in the middle. A side view swims across the sea,
+	 * mostly to the other side; on its way out, off the nearest side.
+	 */
+	private pickTarget(tank: Tank, first = false) {
 		if (this.mode === 'leave') {
 			const sideX = this.position.x >= 0 ? 1 : -1;
 			this.target.set(
@@ -451,13 +449,51 @@ export class Creature {
 			this.targetTime = 99;
 			return;
 		}
+		let least = Infinity;
+		for (let i = 0; i < (first ? 8 : 4); i++) {
+			const place = this.somewhere(tank, first);
+			const crowd = this.crowdAt(tank, place);
+			if (crowd < least) {
+				least = crowd;
+				this.target.copy(place);
+			}
+		}
+		this.targetTime = 7 + Math.random() * 9;
+	}
+
+	/** A place it might swim to, at the heights its species likes. */
+	private somewhere(tank: Tank, first: boolean) {
+		const z = first
+			? -1 - Math.random() * 3
+			: clamp(this.position.z + (Math.random() - 0.5) * 3.5, DEPTH[0], DEPTH[1]);
+		const half = tank.halfWidth(z) - this.scale * 0.6;
+		const [low, high] = this.species.zone;
+		const y0 = FLOOR + 0.7 + this.scale * 0.35;
+		const y1 = SURFACE - 1.0 - this.scale * 0.35;
+		const y = y0 + (y1 - y0) * (low + Math.random() * (high - low));
 		const otherSide =
 			Math.random() < 0.75 ? -Math.sign(this.position.x || 1) : Math.sign(this.position.x || 1);
-		const x = this.side
-			? otherSide * half * (0.3 + Math.random() * 0.65)
-			: (Math.random() * 2 - 1) * half * 0.85;
-		this.target.set(x, y, z);
-		this.targetTime = 7 + Math.random() * 9;
+		const x =
+			this.side && !first
+				? otherSide * half * (0.3 + Math.random() * 0.65)
+				: (Math.random() * 2 - 1) * half * 0.85;
+		return spot.set(x, y, z);
+	}
+
+	/** How crowded a place looks: the creatures near it on the screen, where they are and where they're going. */
+	private crowdAt(tank: Tank, place: THREE.Vector3) {
+		const across = place.x / tank.halfWidth(place.z);
+		const near = (other: THREE.Vector3) => {
+			const dx = (other.x / tank.halfWidth(other.z) - across) / 0.3;
+			const dy = (other.y - place.y) / 1.4;
+			return Math.exp(-(dx * dx + dy * dy));
+		};
+		let crowd = 0;
+		for (const other of tank.creatures) {
+			if (other === this || other.mode !== 'swim') continue;
+			crowd += near(other.position) + near(other.target);
+		}
+		return crowd;
 	}
 
 	/** The nearest food the creature can reach, if there is any. */

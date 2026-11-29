@@ -155,6 +155,7 @@ export const SPACE: [number, number] = [-3.4, 3.4];
 const tmp = new THREE.Vector3();
 const tmp2 = new THREE.Vector3();
 const want = new THREE.Vector3();
+const spot = new THREE.Vector3();
 
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -243,6 +244,8 @@ export class Critter {
 	mode: 'enter' | 'live' | 'leave' = 'live';
 	dead = false;
 	age = 0;
+	/** When a child last touched it, in the world's seconds (src/lib/worlds/room.ts). */
+	touched = -Infinity;
 	/** Seconds left until the child's name above the creature disappears. */
 	nameTime = 0;
 	private yaw = 0;
@@ -350,15 +353,30 @@ export class Critter {
 		this.nameTime = 6;
 	}
 
-	leave() {
+	/**
+	 * Goes off the nearest side of the screen. A child's creature says goodbye first: its name shows, and it jumps,
+	 * or loops in the air, as it sets off.
+	 */
+	leave(goodbye = false) {
 		if (this.mode === 'leave') return;
 		this.mode = 'leave';
 		this.targetTime = 0;
+		if (!goodbye) return;
+		this.nameTime = 5;
+		const air = this.way === 'fly' || this.way === 'float';
+		this.action = {
+			kind: air ? 'spin' : 'jump',
+			time: 0,
+			length: air ? 1.1 : 1.0,
+			from: this.position.clone()
+		};
 	}
 
 	/** A finger's touch: the creature plays as its species does, and its name shows. */
 	react(at: THREE.Vector3, field: Field) {
-		if (this.mode !== 'live' || this.action) return;
+		if (this.mode !== 'live') return;
+		this.touched = field.time;
+		if (this.action) return;
 		this.nameTime = 4;
 		const reaction = this.species.reaction;
 		const length = {
@@ -443,11 +461,12 @@ export class Critter {
 		this.group.scale.setScalar(this.scale * scale);
 	}
 
+	/**
+	 * Where it goes next: of a few places it might go, the one with the fewest creatures near it on the screen, so
+	 * a full world spreads across the whole screen instead of heaping up in the middle. On its way out, off the
+	 * nearest side.
+	 */
 	private pickTarget(field: Field, first = false) {
-		const z = first
-			? DEPTH[0] + Math.random() * (DEPTH[1] - DEPTH[0] - 1.5)
-			: clamp(this.position.z + (Math.random() - 0.5) * 3, DEPTH[0], DEPTH[1]);
-		const half = Math.max(1, field.halfWidth(z) - this.scale * 0.6);
 		if (this.mode === 'leave') {
 			const side = this.position.x >= 0 ? 1 : -1;
 			this.target.set(
@@ -458,9 +477,31 @@ export class Critter {
 			this.targetTime = 99;
 			return;
 		}
-		const other =
-			Math.random() < 0.7 ? -Math.sign(this.position.x || 1) : Math.sign(this.position.x || 1);
-		const x = other * half * (0.15 + Math.random() * 0.8);
+		let least = Infinity;
+		for (let i = 0; i < (first ? 8 : 4); i++) {
+			const place = this.somewhere(field, first);
+			const crowd = this.crowdAt(field, place);
+			if (crowd < least) {
+				least = crowd;
+				this.target.copy(place);
+			}
+		}
+		this.targetTime = 5 + Math.random() * 8;
+	}
+
+	/**
+	 * A place it might go, at the height its way of getting around keeps to: mostly somewhere near, now and then
+	 * anywhere across the screen, so creatures keep to a part of the world and wander about it.
+	 */
+	private somewhere(field: Field, first: boolean) {
+		const z = first
+			? DEPTH[0] + Math.random() * (DEPTH[1] - DEPTH[0] - 1.5)
+			: clamp(this.position.z + (Math.random() - 0.5) * 3, DEPTH[0], DEPTH[1]);
+		const half = Math.max(1, field.halfWidth(z) - this.scale * 0.6);
+		const x =
+			!first && Math.random() < 0.75
+				? clamp(this.position.x + (Math.random() * 2 - 1) * half * 0.45, -half * 0.95, half * 0.95)
+				: (Math.random() * 2 - 1) * half * 0.95;
 		let y = this.groundY(field);
 		let zz = z;
 		if (this.way === 'fly' || this.way === 'float') {
@@ -470,8 +511,30 @@ export class Critter {
 		}
 		if (this.way === 'paddle' && field.water)
 			zz = field.water[0] + Math.random() * (field.water[1] - field.water[0]);
-		this.target.set(x, y, zz);
-		this.targetTime = 5 + Math.random() * 8;
+		return spot.set(x, y, zz);
+	}
+
+	/**
+	 * How crowded a place looks: the creatures near it on the screen, where they are and where they're going. Those
+	 * on the ground count for those on the ground, and those in the air for those in the air.
+	 */
+	private crowdAt(field: Field, place: THREE.Vector3) {
+		const air = this.way === 'fly' || this.way === 'float';
+		const across = place.x / field.halfWidth(place.z);
+		const near = (other: THREE.Vector3) => {
+			const dx = (other.x / field.halfWidth(other.z) - across) / 0.3;
+			const dv = air ? (other.y - place.y) / 1.6 : (other.z - place.z) / 2.4;
+			return Math.exp(-(dx * dx + dv * dv));
+		};
+		let crowd = 0;
+		for (const other of field.critters) {
+			if (other === this || other.mode === 'leave') continue;
+			if ((other.way === 'fly' || other.way === 'float') !== air) continue;
+			// One still coming in counts where it's going.
+			crowd +=
+				other.mode === 'enter' ? 2 * near(other.target) : near(other.position) + near(other.target);
+		}
+		return crowd;
 	}
 
 	/** The nearest food it can reach, if there is any: on the ground for walkers, anywhere for flyers. */
@@ -530,10 +593,13 @@ export class Critter {
 		const distance = want.length();
 		want.normalize();
 		this.apart(field, want);
-		const resting = !food && this.rest > 0;
+		const leaving = this.mode === 'leave';
+		const resting = !food && !leaving && this.rest > 0;
 		this.rest -= dt;
 		if (this.rest < -6 - Math.random() * 6) this.rest = 1 + Math.random() * 2;
-		const speed = resting ? 0 : this.cruise * (food ? 1.4 : 1) * Math.min(1, distance / 0.6);
+		const speed = resting
+			? 0
+			: this.cruise * (food || leaving ? 1.4 : 1) * Math.min(1, distance / 0.6);
 		if (this.action?.kind !== 'dash')
 			this.velocity.lerp(want.multiplyScalar(speed), Math.min(1, dt * 3));
 		this.position.addScaledVector(this.velocity, dt).addScaledVector(this.push.setY(0), dt);

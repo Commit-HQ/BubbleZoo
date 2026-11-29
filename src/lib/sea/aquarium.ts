@@ -4,6 +4,7 @@
 
 import * as THREE from 'three';
 import { audio, pentatonic, pop, tone, wake } from '#lib/media/sound.ts';
+import { goingHome } from '#lib/worlds/room.ts';
 import { Creature, DEPTH, type Food, type Tank } from './creature.ts';
 import { Effects } from './fx.ts';
 import { buildShape, type Shape } from './mesh.ts';
@@ -14,7 +15,6 @@ import { water } from './water.ts';
 
 const FOV = 40;
 const CAMERA_Z = 14;
-const MAX_CREATURES = 30;
 const FOOD_Z = 0.5;
 
 /** A drawing that came from the camera (or was fake-coloured). */
@@ -167,12 +167,30 @@ export class Aquarium implements Tank {
 		this.scene.add(creature.group);
 	}
 
-	/** When a real drawing arrives, a sample creature swims off; when the sea is full, the oldest does. */
+	/**
+	 * A child's drawing sends a sample creature away; when the sea is full, the creature that has been there longest
+	 * goes home (src/lib/worlds/room.ts). A child's creature says goodbye: hearts, and two falling notes.
+	 */
 	private makeRoom() {
-		const staying = this.creatures.filter((c) => c.mode !== 'leave');
-		const demo = staying.find((c) => c.options.demo);
-		if (demo) demo.leave();
-		else if (staying.length > MAX_CREATURES) staying[0].leave();
+		const leaving = goingHome(this.creatures, this.time);
+		if (!leaving) return;
+		const goodbye = !leaving.options.demo;
+		leaving.leave(goodbye);
+		if (!goodbye) return;
+		this.effects.sparkles(leaving.position, 8, 'heart');
+		if (!this.sound) return;
+		try {
+			const now = audio().currentTime;
+			[4, 2].forEach((step, i) =>
+				tone(pentatonic(step + 5), {
+					instrument: 'xylophone',
+					when: now + 0.9 + i * 0.18,
+					gain: 0.08
+				})
+			);
+		} catch {
+			// Silence is fine.
+		}
 	}
 
 	private chime() {

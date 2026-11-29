@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { audio, boing, growl, pentatonic, pop, tone, wake } from '#lib/media/sound.ts';
 import { buildShape, type Shape } from '#lib/sea/mesh.ts';
 import { fakeColouring, finish, mulberry, nameSprite, toTexture } from '#lib/sea/paint.ts';
+import { goingHome } from '#lib/worlds/room.ts';
 import type { LandSpecies, LandWorld, Reaction } from '#lib/worlds/types.ts';
 import { Critter, DEPTH, type Field } from './critter.ts';
 import { Kind, Particles, type Food } from './particles.ts';
@@ -14,7 +15,6 @@ import { GROUND, ground, hills, props, sky, water } from './scenery.ts';
 
 const FOV = 40;
 const CAMERA_Z = 14;
-const MAX_CREATURES = 30;
 const FOOD_Z = 0.5;
 
 /** A drawing that came from the camera (or was coloured by the computer). */
@@ -230,12 +230,30 @@ export class Stage implements Field {
 		this.scene.add(critter.group, critter.shadow);
 	}
 
-	/** A child's drawing sends one sample creature away; when the world is full, the oldest goes. */
+	/**
+	 * A child's drawing sends a sample creature away; when the world is full, the creature that has been there
+	 * longest goes home (src/lib/worlds/room.ts). A child's creature says goodbye: hearts, and two falling notes.
+	 */
 	private makeRoom() {
-		const staying = this.critters.filter((c) => c.mode !== 'leave');
-		const demo = staying.find((c) => c.options.demo);
-		if (demo) demo.leave();
-		else if (staying.length > MAX_CREATURES) staying[0].leave();
+		const leaving = goingHome(this.critters, this.time);
+		if (!leaving) return;
+		const goodbye = !leaving.options.demo;
+		leaving.leave(goodbye);
+		if (!goodbye) return;
+		this.particles.burst(Kind.Heart, leaving.position, ['#ff6fb1', '#ff8fa3'], 8, {
+			size: 0.32,
+			speed: 1
+		});
+		this.safe(() => {
+			const now = audio().currentTime;
+			[4, 2].forEach((step, i) =>
+				tone(pentatonic(step + 5), {
+					instrument: 'xylophone',
+					when: now + 0.9 + i * 0.18,
+					gain: 0.08
+				})
+			);
+		});
 	}
 
 	private safe(sound: () => void) {
