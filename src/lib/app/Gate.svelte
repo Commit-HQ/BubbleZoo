@@ -4,9 +4,8 @@
 	import { newSum, solves } from './gate.ts';
 	import { inkButton, softButton } from './ui.ts';
 
-	// The sum a grown-up answers before the settings open: a product from the times table, and a new one after
-	// each wrong answer (gate.ts). It's the first thing a
-	// dialog shows, so the dialog names itself by this heading.
+	// The sum a grown-up answers before the settings open: an addition within ten, and a new one after each
+	// wrong answer (gate.ts). It's the first thing the dialog shows, so the dialog names itself by this heading.
 	let {
 		t,
 		copy,
@@ -47,7 +46,7 @@
 	<h2 id={titleId} class="text-3xl">{t.title}</h2>
 	<p class="mt-2 text-muted">{copy}</p>
 	<label class="mt-6 flex items-center justify-center gap-3 font-display text-4xl font-bold">
-		<span aria-hidden="true">{sum.a} × {sum.b} =</span>
+		<span aria-hidden="true">{sum.a} + {sum.b} =</span>
 		<span class="sr-only">{t.question(sum.a, sum.b)}</span>
 		<input
 			bind:this={answer}
@@ -55,7 +54,7 @@
 			class="w-24 rounded-2xl bg-ink/5 px-2 py-1.5 text-center ring-2 ring-ink/40 outline-none focus:ring-4 focus:ring-accent"
 			inputmode="numeric"
 			pattern="[0-9]*"
-			maxlength="3"
+			maxlength="2"
 			autocomplete="off"
 			enterkeyhint="go"
 		/>

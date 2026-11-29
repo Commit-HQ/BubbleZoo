@@ -1,20 +1,22 @@
-// The sum a grown-up answers before the settings open, so a child playing alone doesn't change them: two
-// numbers from the times table, which children of kindergarten age can't multiply yet.
+// The sum a grown-up answers before the settings open, so a child playing alone doesn't change them: an
+// addition within ten, such as 3 + 4, which a grown-up answers at a glance. The answer is typed, so tapping
+// about doesn't find it.
 
 export type Sum = { a: number; b: number };
 
-/** A new sum, with factors from 3 to 9, and never the one just asked. */
+/** Every sum it asks: two numbers that make at most ten, from 2 + 2 to 8 + 2. Adding one is just counting on. */
+const sums: Sum[] = [];
+for (let a = 2; a <= 8; a++) for (let b = 2; a + b <= 10; b++) sums.push({ a, b });
+
+/** A new sum, and never the one just asked. */
 export function newSum(last?: Sum, random: () => number = Math.random): Sum {
-	const factor = () => 3 + Math.floor(random() * 7);
-	const sum = { a: factor(), b: factor() };
 	// The same sum again would look as if the answer hadn't been read.
-	if (last && sum.a === last.a && sum.b === last.b)
-		return { a: sum.a, b: sum.b === 9 ? 3 : sum.b + 1 };
-	return sum;
+	const choices = last ? sums.filter(({ a, b }) => a !== last.a || b !== last.b) : sums;
+	return choices[Math.floor(random() * choices.length)];
 }
 
 /** Whether what was typed answers the sum. */
 export function solves(sum: Sum, typed: string) {
 	const answer = typed.trim();
-	return /^\d+$/.test(answer) && Number(answer) === sum.a * sum.b;
+	return /^\d+$/.test(answer) && Number(answer) === sum.a + sum.b;
 }

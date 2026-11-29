@@ -239,7 +239,7 @@ export const hr: Messages = {
 		},
 		gate: {
 			title: 'Samo za odrasle',
-			question: (a: number, b: number) => `Koliko je ${a} puta ${b}?`,
+			question: (a: number, b: number) => `Koliko je ${a} plus ${b}?`,
 			wrong: 'Nije točno. Evo novog zadatka.',
 			cancel: 'Odustani',
 			settings: {

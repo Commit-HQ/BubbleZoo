@@ -260,7 +260,7 @@ export const en = {
 		/** The sum that keeps the settings for grown-ups. */
 		gate: {
 			title: 'Grown-ups only',
-			question: (a: number, b: number) => `What is ${a} times ${b}?`,
+			question: (a: number, b: number) => `What is ${a} plus ${b}?`,
 			wrong: 'Not quite. Here’s another sum.',
 			cancel: 'Cancel',
 			settings: {
