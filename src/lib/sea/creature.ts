@@ -271,6 +271,10 @@ export class Creature {
 	/** Its species' size, a little bigger or smaller than the others', before the size a grown-up chose. */
 	private readonly natural: number;
 	private readonly phase = Math.random() * 100;
+	/** How far its body reaches above and below its middle, and to either side, in its own units. */
+	private readonly above: number;
+	private readonly below: number;
+	private readonly halfLength: number;
 
 	constructor(
 		readonly species: Species,
@@ -287,6 +291,10 @@ export class Creature {
 		this.scale = this.sized = this.natural;
 		const [mx, my] = shape.toLocal(...species.mouth);
 		this.mouth = new THREE.Vector3(mx, my, 0);
+		const [minX, minY, maxX, maxY] = shape.box;
+		this.above = maxY;
+		this.below = -minY;
+		this.halfLength = (maxX - minX) / 2;
 		this.cruise = species.speed * (0.85 + Math.random() * 0.3);
 		this.speed = this.cruise;
 		this.beatRate =
@@ -409,8 +417,11 @@ export class Creature {
 			if (this.action.time >= this.action.length) this.action = undefined;
 		}
 		if (this.mode === 'enter') this.updateEnter(dt, tank);
-		else if (this.side) this.steerSide(dt, tank);
-		else this.steerFront(dt, tank);
+		else {
+			if (this.side) this.steerSide(dt, tank);
+			else this.steerFront(dt, tank);
+			this.keepInWater();
+		}
 		this.animate(dt, tank);
 		this.sync();
 	}
@@ -539,6 +550,26 @@ export class Creature {
 			tank.eat(food, this);
 			this.eatTime = 0;
 			if (Math.random() < 0.35) tank.sparkles(this.position, 2, 'heart');
+		}
+	}
+
+	/**
+	 * However it swims, after food near the surface or on the sand, fleeing or jetting off, it stays in the water:
+	 * no part of it above the surface, none in the sand. `bounds` steers it back gently; this is the wall.
+	 */
+	private keepInWater() {
+		const tilt = Math.abs(Math.sin(this.pitch)) * this.halfLength;
+		const upright = Math.abs(Math.cos(this.pitch));
+		const low = FLOOR + 0.15 + this.scale * (this.below * upright + tilt);
+		const high = SURFACE - 0.3 - this.scale * (this.above * upright + tilt);
+		const y = high < low ? (low + high) / 2 : clamp(this.position.y, low, high);
+		if (y !== this.position.y) {
+			if (
+				(y > this.position.y && this.velocity.y < 0) ||
+				(y < this.position.y && this.velocity.y > 0)
+			)
+				this.velocity.y = 0;
+			this.position.y = y;
 		}
 	}
 

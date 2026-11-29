@@ -11,7 +11,7 @@ import { buildShape, type Shape } from './mesh.ts';
 import { Ocean } from './ocean.ts';
 import { fakeColouring, finish, mulberry, nameSprite, toTexture } from './paint.ts';
 import { species as allSpecies, speciesById, type Species, type SpeciesId } from './species.ts';
-import { water } from './water.ts';
+import { SURFACE, water } from './water.ts';
 
 const FOV = 40;
 const CAMERA_Z = 14;
@@ -321,8 +321,10 @@ export class Aquarium implements Tank {
 	private dropFood(at: THREE.Vector3, count = 3) {
 		for (let i = 0; i < count; i++) {
 			this.food.push({
+				// In the water, even from a touch above the surface, so no creature leaves the water to eat it.
 				position: at
 					.clone()
+					.setY(Math.min(at.y, SURFACE - 0.8))
 					.add(
 						new THREE.Vector3(
 							(Math.random() - 0.5) * 0.5,
