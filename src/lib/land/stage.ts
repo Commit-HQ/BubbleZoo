@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { audio, boing, buzz, growl, knock, pentatonic, pop, tone, wake } from '#lib/media/sound.ts';
 import { buildShape, type Shape } from '#lib/sea/mesh.ts';
 import { fakeColouring, finish, mulberry, nameSprite, toTexture } from '#lib/sea/paint.ts';
-import { goingHome, makingWay, ROOM } from '#lib/worlds/room.ts';
+import { goingHome, makingWay, ROOM, type Keepsake } from '#lib/worlds/room.ts';
 import type { LandSpecies, LandWorld, Reaction } from '#lib/worlds/types.ts';
 import { Critter, DEPTH, type Field } from './critter.ts';
 import { Kind, Particles, type Food } from './particles.ts';
@@ -154,24 +154,27 @@ export class Stage implements Field {
 	}
 
 	/**
-	 * Makes every species' body, brings back the children's creatures `kept` from the last time the world was open,
-	 * and lets a few creatures coloured by the computer play: one fewer for each child's.
+	 * Makes every species' body and lets the creatures in: those `kept` from the last time the world was open,
+	 * each back where it was, or, the first time, a few coloured by the computer.
 	 */
-	async init(kept: Drawing[] = [], samples = 6) {
+	async init(kept?: Keepsake<Drawing>[], samples = 6) {
 		for (const species of this.world.species) {
 			this.shapes.set(species.id, await buildShape(species));
 			if (this.disposed) return;
 		}
 		this.ready = true;
 		const random = mulberry(Date.now() % 1000);
-		for (const drawing of kept) this.settle(drawing, random);
+		if (kept) {
+			for (const keepsake of kept) {
+				await this.bringBack(keepsake, random);
+				if (this.disposed) return;
+			}
+			return;
+		}
 		const list = this.world.species;
-		for (let i = 0; i < Math.min(samples, list.length * 2) - kept.length; i++) {
-			const species = list[i % list.length];
-			const shape = this.shapes.get(species.id)!;
-			const picture = await fakeColouring(species, shape, Math.floor(random() * 1e6));
-			if (this.disposed) return;
-			const critter = this.make(species, toTexture(finish(picture, shape)), { demo: true });
+		for (let i = 0; i < Math.min(samples, list.length * 2); i++) {
+			const critter = await this.sample(list[i % list.length], Math.floor(random() * 1e6));
+			if (!critter) return;
 			const z = DEPTH[0] + random() * (DEPTH[1] - DEPTH[0] - 1);
 			critter.place(
 				new THREE.Vector3((random() * 2 - 1) * this.halfWidth(z) * 0.7, (random() - 0.5) * 4, z),
@@ -181,6 +184,14 @@ export class Stage implements Field {
 		}
 	}
 
+	/** A sample creature, coloured by the computer from a seed: the same seed, the same colours. */
+	private async sample(species: LandSpecies, seed: number) {
+		const shape = this.shapes.get(species.id)!;
+		const picture = await fakeColouring(species, shape, seed);
+		if (this.disposed) return undefined;
+		return this.make(species, toTexture(finish(picture, shape)), { demo: true, seed });
+	}
+
 	get isReady() {
 		return this.ready;
 	}
@@ -188,7 +199,7 @@ export class Stage implements Field {
 	private make(
 		species: LandSpecies,
 		texture: THREE.Texture,
-		options: { demo?: boolean; name?: THREE.Sprite }
+		options: { demo?: boolean; seed?: number; name?: THREE.Sprite }
 	) {
 		const critter = new Critter(species, this.shapes.get(species.id)!, texture, options);
 		critter.resize(this.size, true);
@@ -239,28 +250,47 @@ export class Stage implements Field {
 		return true;
 	}
 
-	/** A child's creature back in the world it was left in: there at once, somewhere in it. */
-	private settle(drawing: Drawing, random: () => number) {
-		const species = this.world.species.find((s) => s.id === drawing.species);
+	/**
+	 * A creature back in the world it was left in, there at once: where it was, facing the same way, a child's
+	 * with its drawing and a sample with its colours. One that was still coming in goes somewhere in the world.
+	 */
+	private async bringBack(keepsake: Keepsake<Drawing>, random: () => number) {
+		const species = this.world.species.find((s) => s.id === keepsake.species);
 		const shape = species && this.shapes.get(species.id);
 		if (!species || !shape) return;
-		const name = drawing.name ? nameSprite(drawing.name) : undefined;
-		if (name) this.scene.add(name);
-		const critter = this.make(species, toTexture(finish(drawing.picture, shape)), { name });
+		const { drawing, seed } = keepsake;
+		let critter: Critter | undefined;
+		if (drawing) {
+			const name = drawing.name ? nameSprite(drawing.name) : undefined;
+			if (name) this.scene.add(name);
+			critter = this.make(species, toTexture(finish(drawing.picture, shape)), { name });
+			this.drawings.set(critter, drawing);
+		} else if (seed !== undefined) critter = await this.sample(species, seed);
+		if (!critter) return;
 		const z = DEPTH[0] + random() * (DEPTH[1] - DEPTH[0] - 1);
-		critter.place(
-			new THREE.Vector3((random() * 2 - 1) * this.halfWidth(z) * 0.85, (random() - 0.5) * 4, z),
-			this
-		);
+		const at = keepsake.at
+			? new THREE.Vector3(...keepsake.at)
+			: new THREE.Vector3((random() * 2 - 1) * this.halfWidth(z) * 0.85, (random() - 0.5) * 4, z);
+		critter.place(at, this, keepsake.heading);
 		this.adopt(critter);
-		this.drawings.set(critter, drawing);
 	}
 
-	/** The drawings of the children's creatures in the world, in the order they came, to bring back later. */
-	keepsakes() {
+	/** Every creature in the world as it is, in the order they came, to bring the world back as it was later. */
+	keepsakes(): Keepsake<Drawing>[] {
 		return this.critters.flatMap((critter) => {
-			const drawing = critter.mode === 'leave' ? undefined : this.drawings.get(critter);
-			return drawing ? [drawing] : [];
+			if (critter.mode === 'leave') return [];
+			const drawing = this.drawings.get(critter);
+			const { seed } = critter.options;
+			if (!drawing && seed === undefined) return [];
+			return [
+				{
+					species: critter.species.id,
+					at: critter.mode === 'enter' ? undefined : critter.position.toArray(),
+					heading: critter.heading,
+					drawing,
+					seed
+				}
+			];
 		});
 	}
 

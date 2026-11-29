@@ -12,7 +12,7 @@
 	import type { Aquarium, Drawing as SeaDrawing } from '#lib/sea/aquarium.ts';
 	import type { Stage } from '#lib/land/stage.ts';
 	import { isLand, isWorld, worldById, worldOf, worlds, type WorldId } from '#lib/worlds/index.ts';
-	import { SIZES } from '#lib/worlds/room.ts';
+	import { SIZES, type Keepsake } from '#lib/worlds/room.ts';
 	import type { PageProps } from './$types';
 
 	// The app's home, on the whole screen of a smart board: a world, the sea unless a grown-up chose another, where
@@ -20,7 +20,7 @@
 	// catches the next coloured sheet. Everything lives in this page, so it must not be left: the settings open
 	// over it, and the sheets open in a new tab. three.js and the world load after the first paint, which shows
 	// the world's words on its colours. ?world= in the address opens a world for trying, without keeping it.
-	// Only one world is on the screen at a time, but every world keeps its children's creatures while the page is
+	// Only one world is on the screen at a time, but every world keeps its creatures as they were while the page is
 	// open (keepsakes.ts), so a sheet from another world can take the screen there, and back, and so can the
 	// arrows in the corner, when a grown-up turns them on.
 	let { data }: PageProps = $props();
@@ -69,7 +69,7 @@
 	/** Builds a world on the screen, letting the one before it go. */
 	async function open(world: WorldId) {
 		const ticket = ++opening;
-		// The world leaving the screen keeps its children's creatures; one still opening keeps what it had.
+		// The world leaving the screen keeps its creatures as they are; one still opening keeps what it had.
 		if (scene && ready && shown) keepsakes.keep(shown, scene.keepsakes());
 		shown = world;
 		ready = false;
@@ -95,7 +95,7 @@
 			created.sizeCreatures(SIZES[settings.size]);
 			// For trying things in the browser's console during development (docs/development.md).
 			if (import.meta.env.DEV) (window as unknown as { sea: unknown }).sea = created;
-			await created.init((await kept) as SeaDrawing[]);
+			await created.init((await kept) as Keepsake<SeaDrawing>[] | undefined);
 			if (ticket !== opening) return;
 			ready = true;
 			for (const [scanned, at] of waiting.splice(0)) comeIn(scanned, at);

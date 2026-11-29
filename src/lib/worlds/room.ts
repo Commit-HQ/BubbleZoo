@@ -55,3 +55,16 @@ export function goingHome<T extends Resident>(
 		settled[0]
 	);
 }
+
+/**
+ * A creature as it was when its world left the screen, to bring it back as it was: where it was (or nowhere yet,
+ * still coming in), which way it faced, and the child's drawing, or, for a sample, the seed the computer coloured
+ * it with.
+ */
+export type Keepsake<D> = {
+	species: string;
+	at?: [number, number, number];
+	heading: number;
+	drawing?: D;
+	seed?: number;
+};

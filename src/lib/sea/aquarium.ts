@@ -4,7 +4,7 @@
 
 import * as THREE from 'three';
 import { audio, pentatonic, pop, tone, wake } from '#lib/media/sound.ts';
-import { goingHome, makingWay, ROOM } from '#lib/worlds/room.ts';
+import { goingHome, makingWay, ROOM, type Keepsake } from '#lib/worlds/room.ts';
 import { Creature, DEPTH, type Food, type Tank } from './creature.ts';
 import { Effects } from './fx.ts';
 import { buildShape, type Shape } from './mesh.ts';
@@ -99,10 +99,10 @@ export class Aquarium implements Tank {
 	}
 
 	/**
-	 * Builds the 3D bodies of every species, brings back the children's creatures `kept` from the last time the sea
-	 * was open, and lets the sample creatures loose: one fewer for each child's.
+	 * Builds the 3D bodies of every species and lets the creatures in: those `kept` from the last time the sea was
+	 * open, each back where it was, or, the first time, the sample creatures.
 	 */
-	async init(kept: Drawing[] = [], samples = 7) {
+	async init(kept?: Keepsake<Drawing>[], samples = 7) {
 		for (const species of allSpecies) {
 			this.shapes.set(species.id, await buildShape(species));
 			if (this.disposed) return;
@@ -120,22 +120,38 @@ export class Aquarium implements Tank {
 			'jellyfish'
 		];
 		const random = mulberry(Date.now() % 1000);
-		for (const drawing of kept) this.settle(drawing, random);
-		for (let i = 0; i < samples - kept.length; i++) {
-			const species = speciesById[order[i % order.length]];
-			const shape = this.shapes.get(species.id)!;
-			const picture = await fakeColouring(species, shape, Math.floor(random() * 1e6));
-			if (this.disposed) return;
-			const creature = new Creature(species, shape, toTexture(finish(picture, shape)), {
-				demo: true
-			});
-			creature.resize(this.size, true);
+		if (kept) {
+			for (const keepsake of kept) {
+				await this.bringBack(keepsake, random);
+				if (this.disposed) return;
+			}
+			return;
+		}
+		for (let i = 0; i < samples; i++) {
+			const creature = await this.sample(
+				speciesById[order[i % order.length]],
+				Math.floor(random() * 1e6)
+			);
+			if (!creature) return;
 			const z = DEPTH[0] + random() * (DEPTH[1] - DEPTH[0] - 1);
 			creature.place(
 				new THREE.Vector3((random() * 2 - 1) * this.halfWidth(z) * 0.7, -2.5 + random() * 5, z)
 			);
 			this.adopt(creature);
 		}
+	}
+
+	/** A sample creature, coloured by the computer from a seed: the same seed, the same colours. */
+	private async sample(species: Species, seed: number) {
+		const shape = this.shapes.get(species.id)!;
+		const picture = await fakeColouring(species, shape, seed);
+		if (this.disposed) return undefined;
+		const creature = new Creature(species, shape, toTexture(finish(picture, shape)), {
+			demo: true,
+			seed
+		});
+		creature.resize(this.size, true);
+		return creature;
 	}
 
 	get isReady() {
@@ -177,30 +193,48 @@ export class Aquarium implements Tank {
 		this.chime();
 	}
 
-	/** A child's creature back in the sea it was left in: there at once, somewhere in the water. */
-	private settle(drawing: Drawing, random: () => number) {
-		const species = speciesById[drawing.species];
+	/**
+	 * A creature back in the sea it was left in, there at once: where it was, facing the same way, a child's with
+	 * its drawing and a sample with its colours. One that was still coming in goes somewhere in the water.
+	 */
+	private async bringBack(keepsake: Keepsake<Drawing>, random: () => number) {
+		const species = speciesById[keepsake.species as SpeciesId];
 		const shape = species && this.shapes.get(species.id);
 		if (!shape) return;
-		const name = drawing.name ? nameSprite(drawing.name) : undefined;
-		if (name) this.scene.add(name);
-		const creature = new Creature(species, shape, toTexture(finish(drawing.picture, shape)), {
-			name
-		});
-		creature.resize(this.size, true);
+		const { drawing, seed } = keepsake;
+		let creature: Creature | undefined;
+		if (drawing) {
+			const name = drawing.name ? nameSprite(drawing.name) : undefined;
+			if (name) this.scene.add(name);
+			creature = new Creature(species, shape, toTexture(finish(drawing.picture, shape)), { name });
+			creature.resize(this.size, true);
+			this.drawings.set(creature, drawing);
+		} else if (seed !== undefined) creature = await this.sample(species, seed);
+		if (!creature) return;
 		const z = DEPTH[0] + random() * (DEPTH[1] - DEPTH[0] - 1);
-		creature.place(
-			new THREE.Vector3((random() * 2 - 1) * this.halfWidth(z) * 0.8, -2.5 + random() * 5, z)
-		);
+		const at = keepsake.at
+			? new THREE.Vector3(...keepsake.at)
+			: new THREE.Vector3((random() * 2 - 1) * this.halfWidth(z) * 0.8, -2.5 + random() * 5, z);
+		creature.place(at, keepsake.heading);
 		this.adopt(creature);
-		this.drawings.set(creature, drawing);
 	}
 
-	/** The drawings of the children's creatures in the sea, in the order they came, to bring back later. */
-	keepsakes() {
+	/** Every creature in the sea as it is, in the order they came, to bring the sea back as it was later. */
+	keepsakes(): Keepsake<Drawing>[] {
 		return this.creatures.flatMap((creature) => {
-			const drawing = creature.mode === 'leave' ? undefined : this.drawings.get(creature);
-			return drawing ? [drawing] : [];
+			if (creature.mode === 'leave') return [];
+			const drawing = this.drawings.get(creature);
+			const { seed } = creature.options;
+			if (!drawing && seed === undefined) return [];
+			return [
+				{
+					species: creature.species.id,
+					at: creature.mode === 'enter' ? undefined : creature.position.toArray(),
+					heading: creature.heading,
+					drawing,
+					seed
+				}
+			];
 		});
 	}
 

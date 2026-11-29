@@ -303,7 +303,8 @@ export class Critter {
 		readonly species: LandSpecies,
 		shape: Shape,
 		readonly texture: THREE.Texture,
-		readonly options: { demo?: boolean; name?: THREE.Sprite } = {}
+		/** A sample's `seed` is the one the computer coloured it with, to colour it the same again. */
+		readonly options: { demo?: boolean; seed?: number; name?: THREE.Sprite } = {}
 	) {
 		this.material = critterMaterial(species, shape, texture);
 		this.mesh = new THREE.Mesh(shape.geometry, this.material);
@@ -374,12 +375,17 @@ export class Critter {
 		return ground;
 	}
 
-	/** Puts it at a spot in the world, facing left or right at random. */
-	place(position: THREE.Vector3, field: Field) {
+	/** Which way it faces: its turn about the upright, 0 as drawn. */
+	get heading() {
+		return this.yaw;
+	}
+
+	/** Puts it at a spot in the world, facing the way given, or left or right at random. */
+	place(position: THREE.Vector3, field: Field, heading = Math.random() < 0.5 ? 0 : Math.PI) {
 		this.position.copy(position);
 		if (this.way === 'walk' || this.way === 'hop' || this.way === 'paddle')
 			this.position.y = this.groundY(field);
-		this.yaw = Math.random() < 0.5 ? 0 : Math.PI;
+		this.yaw = heading;
 		this.targetTime = 0;
 		this.group.scale.setScalar(this.scale);
 		this.sync();
