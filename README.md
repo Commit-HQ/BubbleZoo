@@ -17,7 +17,7 @@
 
 ---
 
-Children colour a sea creature on a printed sheet, with crayons, at the table. Then they hold the sheet up to the camera in the corner of the big screen: the round window outlines it, a ring fills while they hold still, it snaps, and their fish leaps out of the window and swims away in their colours, with the name they wrote above it. A touch on the water drops food that the creatures race to eat, a finger dragged through it makes a current, and a creature that's touched plays: the fish darts off, the dolphin flips, the octopus inks, the jellyfish glows.
+Children colour a sea creature on a printed sheet, with crayons, at the table. Then they hold the sheet up to the camera in the corner of the big screen: the round window outlines it, a ring fills while they hold still, it snaps, and their fish leaps out of the window and swims away in their colours, with the name they wrote above it. A touch on the water drops food that the creatures race to eat, a finger dragged through it makes a current, and a creature that's touched plays: the fish darts off, the dolphin flips, the octopus inks, the jellyfish glows. Every few touches, a creature plays its surprise instead: the dolphin leaps up to the surface and splashes, the octopus goes through the rainbow.
 
 The sea is one of six worlds. In winter a penguin waddles and slides on its belly, and a snowman hops; at Kopački rit a frog jumps, a stork wades, a pond turtle hides in its shell, and a mosquito loops the loop and blows a kiss; in space a UFO floats and a rocket fires up its engine and loops on its flame; in the forest a hedgehog rolls and a fox dives nose first into the ground; and among the dinosaurs a triceratops charges and a T-rex roars until the ground shakes. A grown-up chooses the world, or a child's sheet takes the screen to its own, or, when a grown-up turns them on, arrows in the corner flip through them, and each world keeps its creatures while BubbleZoo is open.
 
@@ -28,7 +28,7 @@ BubbleZoo is a sister of [BubbleBoard](https://github.com/Commit-HQ/BubbleBoard)
 - 🖍️ **Colouring on paper, not on the screen.** Thirty-six creatures to print, one on each A4 sheet, in six worlds: the sea, winter, Kopački rit, space, the forest, and dinosaurs.
 - 📷 **A camera that snaps by itself.** The markers in a sheet's corners tell it which creature it is and where the sheet is, at any angle; held still for a moment, it's caught. A hand over one marker doesn't stop it.
 - 🐙 **The drawing comes alive**, as a creature in 3D whose skin is the child's colouring, and which swims, walks, hops, flies, or floats as its kind does.
-- 👆 **Many fingers at once.** Touch to drop food (fish food, carrots, crumbs, acorns, leaves, or little stars), drag to make a current or a wind, and touch a creature to play.
+- 👆 **Many fingers at once.** Touch to drop food (fish food, carrots, crumbs, acorns, leaves, or little stars), drag to make a current or a wind, and touch a creature to play: a little differently each time, and now and then with a surprise.
 - ✍️ **The child's name**, as they wrote it, goes along above their creature. Nothing reads it.
 - 🌊 **Never an empty world:** a few creatures coloured by the computer play until the children's own arrive.
 - 🏡 **Room for a whole group.** A world holds 24 children's creatures, spread across the screen, or 12 or 36 for a smaller or bigger screen, and they can be made smaller or bigger. When it's full, the one that has been there longest says goodbye and goes home to its sheet, and showing the sheet again brings it back.
