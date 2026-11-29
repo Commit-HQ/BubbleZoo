@@ -21,7 +21,7 @@ Children colour a sea creature on a printed sheet, with crayons, at the table. T
 
 The sea is one of six worlds. In winter a penguin waddles and slides on its belly, and a snowman hops; at Kopački rit a frog jumps, a stork wades, a pond turtle hides in its shell, and a mosquito loops the loop and blows a kiss; in space a UFO floats and a rocket fires up its engine and loops on its flame; in the forest a hedgehog rolls and a fox dives nose first into the ground; and among the dinosaurs a triceratops charges and a T-rex roars until the ground shakes. A grown-up chooses the world, or a child's sheet takes the screen to its own, or, when a grown-up turns them on, arrows in the corner flip through them, and each world keeps its creatures while BubbleZoo is open.
 
-BubbleZoo is a sister of [BubbleBoard](https://github.com/Commit-HQ/BubbleBoard), [BubbleCam](https://github.com/Commit-HQ/BubbleCam), and BubbleTale, made for kindergartens and their smart boards, and for any screen with a camera. No sign-ups, no ads, no tracking, and nothing ever leaves the device.
+BubbleZoo is a sister of [BubbleBoard](https://github.com/Commit-HQ/BubbleBoard), [BubbleCam](https://github.com/Commit-HQ/BubbleCam), and [BubbleTale](https://github.com/Commit-HQ/BubbleTale), made for kindergartens and their smart boards, and for any screen with a camera. No sign-ups, no ads, no tracking, and nothing ever leaves the device.
 
 ## What it does
 
