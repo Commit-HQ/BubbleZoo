@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { audio, boing, growl, pentatonic, pop, tone, wake } from '#lib/media/sound.ts';
 import { buildShape, type Shape } from '#lib/sea/mesh.ts';
 import { fakeColouring, finish, mulberry, nameSprite, toTexture } from '#lib/sea/paint.ts';
-import { goingHome } from '#lib/worlds/room.ts';
+import { goingHome, makingWay, ROOM } from '#lib/worlds/room.ts';
 import type { LandSpecies, LandWorld, Reaction } from '#lib/worlds/types.ts';
 import { Critter, DEPTH, type Field } from './critter.ts';
 import { Kind, Particles, type Food } from './particles.ts';
@@ -59,6 +59,12 @@ export class Stage implements Field {
 	readonly water: [number, number] | undefined;
 	time = 0;
 	sound = true;
+	/** How many of the children's creatures it holds, as a grown-up chose (src/lib/worlds/room.ts). */
+	room: number = ROOM;
+	/** How big the creatures are, as a grown-up chose: 1 as drawn. */
+	private size = 1;
+	/** Seconds until it next sees whether it holds more creatures than its room. */
+	private roomClock = 0;
 	private readonly fog: THREE.Color;
 	private readonly shapes = new Map<string, Shape>();
 	private readonly fingers = new Map<number, Finger>();
@@ -179,6 +185,7 @@ export class Stage implements Field {
 		options: { demo?: boolean; name?: THREE.Sprite }
 	) {
 		const critter = new Critter(species, this.shapes.get(species.id)!, texture, options);
+		critter.resize(this.size, true);
 		const u = critter.material.uniforms;
 		const { light } = this.world.scene;
 		u.uSun.value.set(...light.sun).normalize();
@@ -230,12 +237,24 @@ export class Stage implements Field {
 		this.scene.add(critter.group, critter.shadow);
 	}
 
-	/**
-	 * A child's drawing sends a sample creature away; when the world is full, the creature that has been there
-	 * longest goes home (src/lib/worlds/room.ts). A child's creature says goodbye: hearts, and two falling notes.
-	 */
+	/** A child's drawing sends a sample creature away, if one is left, and the world makes room for it. */
 	private makeRoom() {
-		const leaving = goingHome(this.critters, this.time);
+		makingWay(this.critters)?.leave();
+		this.keepRoom();
+	}
+
+	/** Makes every creature, and every one to come, as big as a grown-up chose: 1 as drawn. */
+	sizeCreatures(size: number) {
+		this.size = size;
+		for (const critter of this.critters) critter.resize(size);
+	}
+
+	/**
+	 * While the world holds more creatures than its room, the one that has been there longest goes home
+	 * (src/lib/worlds/room.ts), one at a time. A child's creature says goodbye: hearts, and two falling notes.
+	 */
+	private keepRoom() {
+		const leaving = goingHome(this.critters, this.time, this.room);
 		if (!leaving) return;
 		const goodbye = !leaving.options.demo;
 		leaving.leave(goodbye);
@@ -577,6 +596,11 @@ export class Stage implements Field {
 		for (let i = this.food.length - 1; i >= 0; i--)
 			if (this.food[i].eaten || this.food[i].age > 15) this.food.splice(i, 1);
 		for (const critter of this.critters) critter.update(dt, this);
+		this.roomClock -= dt;
+		if (this.roomClock <= 0) {
+			this.roomClock = 0.5;
+			this.keepRoom();
+		}
 		for (let i = this.critters.length - 1; i >= 0; i--) {
 			if (!this.critters[i].dead) continue;
 			this.critters[i].dispose();

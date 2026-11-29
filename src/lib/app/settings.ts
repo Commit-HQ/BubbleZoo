@@ -1,7 +1,8 @@
-// What a grown-up sets for the sea, kept on the device. The settings' dialog asks a sum before it shows them
-// (gate.ts). They're read when the sea opens and kept the moment they change.
+// What a grown-up sets for the screen, kept on the device. The settings' dialog asks a sum before it shows them
+// (gate.ts). They're read when the screen opens and kept the moment they change.
 
 import { isWorld, type WorldId } from '#lib/worlds/index.ts';
+import { ROOM, ROOMS, SIZES, type Room, type Size } from '#lib/worlds/room.ts';
 
 export type Settings = {
 	/** Whether the sea makes its sounds: bubbles, bells, food eaten, and the camera's click. */
@@ -10,9 +11,19 @@ export type Settings = {
 	camera: string | null;
 	/** The world on the screen: the sea, or another a grown-up chose. */
 	world: WorldId;
+	/** How many of the children's creatures the world holds at once (src/lib/worlds/room.ts). */
+	room: Room;
+	/** How big the creatures are: smaller leaves room for more on a big board. */
+	size: Size;
 };
 
-export const defaults: Settings = { sounds: true, camera: null, world: 'sea' };
+export const defaults: Settings = {
+	sounds: true,
+	camera: null,
+	world: 'sea',
+	room: ROOM,
+	size: 'medium'
+};
 
 /** Where the device keeps them. */
 const key = 'bubblezoo:settings';
@@ -32,7 +43,12 @@ export function readSettings(kept: string | null): Settings {
 			typeof found.camera === 'string' && found.camera.length > 0 && found.camera.length < 512
 				? found.camera
 				: defaults.camera,
-		world: isWorld(found.world) ? found.world : defaults.world
+		world: isWorld(found.world) ? found.world : defaults.world,
+		room: ROOMS.find((room) => room === found.room) ?? defaults.room,
+		size:
+			typeof found.size === 'string' && Object.hasOwn(SIZES, found.size)
+				? (found.size as Size)
+				: defaults.size
 	};
 }
 

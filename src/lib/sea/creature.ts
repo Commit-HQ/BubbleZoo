@@ -243,7 +243,6 @@ export class Creature {
 	readonly push = new THREE.Vector3();
 	readonly target = new THREE.Vector3();
 	readonly mouth: THREE.Vector3;
-	readonly radius: number;
 	mode: 'enter' | 'swim' | 'leave' = 'swim';
 	dead = false;
 	age = 0;
@@ -266,7 +265,11 @@ export class Creature {
 	private eatTime = 9;
 	private action: Action | undefined;
 	private enterFrom = new THREE.Vector3();
-	private readonly scale: number;
+	/** Its size in the sea now, which grows or shrinks to `sized` when a grown-up chooses another size. */
+	private scale: number;
+	private sized: number;
+	/** Its species' size, a little bigger or smaller than the others', before the size a grown-up chose. */
+	private readonly natural: number;
 	private readonly phase = Math.random() * 100;
 
 	constructor(
@@ -279,8 +282,8 @@ export class Creature {
 		this.mesh = new THREE.Mesh(shape.geometry, this.material);
 		this.group.add(this.mesh);
 		this.group.rotation.order = 'YZX';
-		this.scale = species.size * (0.9 + Math.random() * 0.2);
-		this.radius = this.scale * 0.45;
+		this.natural = species.size * (0.9 + Math.random() * 0.2);
+		this.scale = this.sized = this.natural;
 		const [mx, my] = shape.toLocal(...species.mouth);
 		this.mouth = new THREE.Vector3(mx, my, 0);
 		this.cruise = species.speed * (0.85 + Math.random() * 0.3);
@@ -294,6 +297,17 @@ export class Creature {
 
 	get side() {
 		return this.species.view === 'side';
+	}
+
+	/** How close another creature may come, at its size. */
+	get radius() {
+		return this.scale * 0.45;
+	}
+
+	/** The size a grown-up chose for the creatures, 1 as drawn: at once, or growing or shrinking to it. */
+	resize(size: number, now = false) {
+		this.sized = this.natural * size;
+		if (now) this.scale = this.sized;
 	}
 
 	/** Puts it at a spot in the sea, facing left or right at random. */
@@ -379,6 +393,7 @@ export class Creature {
 
 	update(dt: number, tank: Tank) {
 		this.age += dt;
+		this.scale += (this.sized - this.scale) * Math.min(1, dt * 3);
 		this.nameTime = Math.max(0, this.nameTime - dt);
 		this.push.multiplyScalar(Math.exp(-dt * 1.8));
 		this.eatTime += dt;

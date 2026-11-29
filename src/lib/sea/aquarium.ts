@@ -4,7 +4,7 @@
 
 import * as THREE from 'three';
 import { audio, pentatonic, pop, tone, wake } from '#lib/media/sound.ts';
-import { goingHome } from '#lib/worlds/room.ts';
+import { goingHome, makingWay, ROOM } from '#lib/worlds/room.ts';
 import { Creature, DEPTH, type Food, type Tank } from './creature.ts';
 import { Effects } from './fx.ts';
 import { buildShape, type Shape } from './mesh.ts';
@@ -47,6 +47,12 @@ export class Aquarium implements Tank {
 	readonly food: Food[] = [];
 	time = 0;
 	sound = true;
+	/** How many of the children's creatures it holds, as a grown-up chose (src/lib/worlds/room.ts). */
+	room: number = ROOM;
+	/** How big the creatures are, as a grown-up chose: 1 as drawn. */
+	private size = 1;
+	/** Seconds until it next sees whether it holds more creatures than its room. */
+	private roomClock = 0;
 	private readonly ocean = new Ocean();
 	private readonly effects = new Effects(water);
 	private readonly shapes = new Map<SpeciesId, Shape>();
@@ -117,6 +123,7 @@ export class Aquarium implements Tank {
 			const creature = new Creature(species, shape, toTexture(finish(picture, shape)), {
 				demo: true
 			});
+			creature.resize(this.size, true);
 			const z = DEPTH[0] + random() * (DEPTH[1] - DEPTH[0] - 1);
 			creature.place(
 				new THREE.Vector3((random() * 2 - 1) * this.halfWidth(z) * 0.7, -2.5 + random() * 5, z)
@@ -154,6 +161,7 @@ export class Aquarium implements Tank {
 		const creature = new Creature(species, shape, toTexture(finish(drawing.picture, shape)), {
 			name
 		});
+		creature.resize(this.size, true);
 		const rect = this.renderer.domElement.getBoundingClientRect();
 		const start = this.worldAt(from?.x ?? rect.width * 0.12, from?.y ?? rect.height * 0.85, 4);
 		creature.enter(start);
@@ -167,12 +175,24 @@ export class Aquarium implements Tank {
 		this.scene.add(creature.group);
 	}
 
-	/**
-	 * A child's drawing sends a sample creature away; when the sea is full, the creature that has been there longest
-	 * goes home (src/lib/worlds/room.ts). A child's creature says goodbye: hearts, and two falling notes.
-	 */
+	/** A child's drawing sends a sample creature away, if one is left, and the sea makes room for it. */
 	private makeRoom() {
-		const leaving = goingHome(this.creatures, this.time);
+		makingWay(this.creatures)?.leave();
+		this.keepRoom();
+	}
+
+	/** Makes every creature, and every one to come, as big as a grown-up chose: 1 as drawn. */
+	sizeCreatures(size: number) {
+		this.size = size;
+		for (const creature of this.creatures) creature.resize(size);
+	}
+
+	/**
+	 * While the sea holds more creatures than its room, the one that has been there longest goes home
+	 * (src/lib/worlds/room.ts), one at a time. A child's creature says goodbye: hearts, and two falling notes.
+	 */
+	private keepRoom() {
+		const leaving = goingHome(this.creatures, this.time, this.room);
 		if (!leaving) return;
 		const goodbye = !leaving.options.demo;
 		leaving.leave(goodbye);
@@ -415,6 +435,11 @@ export class Aquarium implements Tank {
 		}
 
 		for (const creature of this.creatures) creature.update(dt, this);
+		this.roomClock -= dt;
+		if (this.roomClock <= 0) {
+			this.roomClock = 0.5;
+			this.keepRoom();
+		}
 		for (let i = this.creatures.length - 1; i >= 0; i--) {
 			if (!this.creatures[i].dead) continue;
 			this.creatures[i].dispose();

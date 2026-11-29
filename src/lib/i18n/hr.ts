@@ -55,7 +55,7 @@ export const hr: Messages = {
 			},
 			{
 				title: 'Bez računa, kolačića i praćenja',
-				copy: 'Nema računa, kolačića, oglasa ni analitike. BubbleZoo ne zna tko ga koristi. Uređaj pamti samo ono što je postavila odrasla osoba: ima li zvukova, koju kameru koristiti i koji je svijet na ekranu.'
+				copy: 'Nema računa, kolačića, oglasa ni analitike. BubbleZoo ne zna tko ga koristi. Uređaj pamti samo ono što je postavila odrasla osoba: ima li zvukova, koju kameru koristiti, koji je svijet na ekranu te koliko je stvorenja i koliko su velika.'
 			},
 			{
 				title: 'Posluživanje',
@@ -255,6 +255,17 @@ export const hr: Messages = {
 			world: {
 				title: 'Svijet',
 				hint: 'Svaki ima svoja stvorenja i svoje bojanke. Kad se svijet promijeni, stvorenja s ekrana odu.'
+			},
+			room: {
+				title: 'Koliko stvorenja odjednom',
+				hint: 'Kad dođe još jedno, ono koje je najduže na ekranu pozdravi se i ode kući. Na veliku ploču stane ih više.'
+			},
+			size: {
+				title: 'Veličina stvorenja',
+				small: 'Mala',
+				medium: 'Srednja',
+				large: 'Velika',
+				hint: 'Manja stvorenja ostave više mjesta na velikoj ploči, a veća se bolje vide na malom ekranu.'
 			},
 			sounds: {
 				title: 'Zvukovi',

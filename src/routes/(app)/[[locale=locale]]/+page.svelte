@@ -11,6 +11,7 @@
 	import type { Aquarium, Drawing as SeaDrawing } from '#lib/sea/aquarium.ts';
 	import type { Stage } from '#lib/land/stage.ts';
 	import { isLand, isWorld, worldById, worldOf, type WorldId } from '#lib/worlds/index.ts';
+	import { SIZES } from '#lib/worlds/room.ts';
 	import type { PageProps } from './$types';
 
 	// The app's home, on the whole screen of a smart board: a world, the sea unless a grown-up chose another, where
@@ -30,6 +31,8 @@
 	// The defaults while prerendering, then what this device kept.
 	let settings = $state<Settings>({ ...defaults });
 	let loaded = $state(false);
+	/** The world the device keeps: one opened with ?world= is only being tried, so it isn't kept. */
+	let keptWorld: WorldId = defaults.world;
 	let cameras = $state<Camera[]>([]);
 	let current = $state<string>();
 	let announcement = $state('');
@@ -71,6 +74,8 @@
 			}
 			scene = created;
 			created.sound = settings.sounds;
+			created.room = settings.room;
+			created.sizeCreatures(SIZES[settings.size]);
 			// For trying things in the browser's console during development (docs/development.md).
 			if (import.meta.env.DEV) (window as unknown as { sea: unknown }).sea = created;
 			await created.init();
@@ -85,6 +90,7 @@
 
 	onMount(() => {
 		settings = loadSettings();
+		keptWorld = settings.world;
 		const asked = page.url.searchParams.get('world');
 		if (isWorld(asked)) settings.world = asked;
 		loaded = true;
@@ -135,11 +141,16 @@
 	}
 
 	function change(next: Settings) {
-		const world = settings.world;
+		const before = settings;
 		settings = next;
-		saveSettings(next);
-		if (scene) scene.sound = next.sounds;
-		if (next.world !== world) void open(next.world);
+		if (next.world !== before.world) keptWorld = next.world;
+		saveSettings({ ...next, world: keptWorld });
+		if (scene) {
+			scene.sound = next.sounds;
+			scene.room = next.room;
+			if (next.size !== before.size) scene.sizeCreatures(SIZES[next.size]);
+		}
+		if (next.world !== before.world) void open(next.world);
 	}
 </script>
 

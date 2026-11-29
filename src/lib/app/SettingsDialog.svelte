@@ -8,6 +8,7 @@
 	import { localizedPath, sheetsPath } from '#lib/paths.ts';
 	import Choice from './Choice.svelte';
 	import Gate from './Gate.svelte';
+	import { ROOMS, SIZES, type Size } from '#lib/worlds/room.ts';
 	import type { Settings } from './settings.ts';
 	import Switch from './Switch.svelte';
 	import WorldChoice from './WorldChoice.svelte';
@@ -112,6 +113,28 @@
 				value={settings.world}
 				onchange={(world) => onchange({ ...settings, world })}
 			/>
+			<div class="grid gap-5">
+				<Choice
+					name="room"
+					legend={t.settings.room.title}
+					hint={t.settings.room.hint}
+					options={ROOMS.map((room) => ({ value: String(room), label: String(room) }))}
+					value={String(settings.room)}
+					onchange={(room) =>
+						onchange({ ...settings, room: ROOMS.find((r) => String(r) === room) ?? settings.room })}
+				/>
+				<Choice
+					name="size"
+					legend={t.settings.size.title}
+					hint={t.settings.size.hint}
+					options={(Object.keys(SIZES) as Size[]).map((size) => ({
+						value: size,
+						label: t.settings.size[size]
+					}))}
+					value={settings.size}
+					onchange={(size) => onchange({ ...settings, size })}
+				/>
+			</div>
 			<Switch
 				title={t.settings.sounds.title}
 				hint={t.settings.sounds.hint}

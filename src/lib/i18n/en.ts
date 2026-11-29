@@ -211,7 +211,7 @@ export const en = {
 			},
 			{
 				title: 'No accounts, cookies, or tracking',
-				copy: 'There are no accounts, cookies, ads, or analytics. BubbleZoo doesn’t know who uses it. The device remembers only what a grown-up set: whether there are sounds, which camera to use, and which world is on the screen.'
+				copy: 'There are no accounts, cookies, ads, or analytics. BubbleZoo doesn’t know who uses it. The device remembers only what a grown-up set: whether there are sounds, which camera to use, which world is on the screen, and how many creatures it holds and how big they are.'
 			},
 			{
 				title: 'Hosting',
@@ -276,6 +276,17 @@ export const en = {
 			world: {
 				title: 'World',
 				hint: 'Each has creatures of its own, with sheets of their own. The creatures on the screen go when it changes.'
+			},
+			room: {
+				title: 'How many creatures at once',
+				hint: 'When one more comes, the one that has been on the screen longest says goodbye and goes home. A big board has room for more.'
+			},
+			size: {
+				title: 'Creature size',
+				small: 'Small',
+				medium: 'Medium',
+				large: 'Large',
+				hint: 'Smaller creatures leave room for more on a big board; bigger ones are easier to see on a small screen.'
 			},
 			sounds: {
 				title: 'Sounds',

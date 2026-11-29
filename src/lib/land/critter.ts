@@ -252,12 +252,16 @@ export class Critter {
 	private roll = 0;
 	private spin = 0;
 	private targetTime = 0;
-	private readonly scale: number;
+	/** Its size in the world now, which grows or shrinks to `sized` when a grown-up chooses another size. */
+	private scale: number;
+	private sized: number;
+	/** Its species' size, a little bigger or smaller than the others', before the size a grown-up chose. */
+	private readonly natural: number;
 	private readonly cruise: number;
 	private readonly phase = Math.random() * 100;
 	private readonly feet: number;
-	/** Its height in the world, at its size. */
-	private readonly tall: number;
+	/** Its height in the body's own units, where its longer side is 1. */
+	private readonly height: number;
 	private readonly facing: number;
 	private eatTime = 9;
 	private action: Action | undefined;
@@ -291,9 +295,10 @@ export class Critter {
 		this.shadow.visible = false;
 		this.width = (shape.box[2] - shape.box[0]) * 0.5;
 		this.group.rotation.order = 'YXZ';
-		this.scale = species.size * (0.9 + Math.random() * 0.2);
+		this.natural = species.size * (0.9 + Math.random() * 0.2);
+		this.scale = this.sized = this.natural;
 		this.feet = shape.box[1];
-		this.tall = (shape.box[3] - shape.box[1]) * this.scale;
+		this.height = shape.box[3] - shape.box[1];
 		const [mx, my] = shape.toLocal(...species.mouth);
 		this.mouth = new THREE.Vector3(mx, my, 0);
 		this.cruise = species.speed * (0.85 + Math.random() * 0.3);
@@ -303,6 +308,17 @@ export class Critter {
 
 	get way() {
 		return this.species.motion.way;
+	}
+
+	/** Its height in the world, at its size. */
+	private get tall() {
+		return this.height * this.scale;
+	}
+
+	/** The size a grown-up chose for the creatures, 1 as drawn: at once, or growing or shrinking to it. */
+	resize(size: number, now = false) {
+		this.sized = this.natural * size;
+		if (now) this.scale = this.sized;
 	}
 
 	get side() {
@@ -412,6 +428,7 @@ export class Critter {
 	update(dt: number, field: Field) {
 		this.floor = field.ground;
 		this.age += dt;
+		this.scale += (this.sized - this.scale) * Math.min(1, dt * 3);
 		this.nameTime = Math.max(0, this.nameTime - dt);
 		this.push.multiplyScalar(Math.exp(-dt * 1.8));
 		this.eatTime += dt;

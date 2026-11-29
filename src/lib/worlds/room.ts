@@ -1,10 +1,19 @@
-// How long a creature stays in a world: until its place is needed. A world has room for a whole kindergarten
-// group's creatures; when one more arrives, the one that has been there longest goes home, back to its sheet,
-// and showing the sheet again brings it back. There's no clock, so a creature coloured in the morning is still
-// there when the parents come, unless the world needed its place (docs/decisions.md#how-long-a-creature-stays).
+// The room a world has: how many creatures it holds and how big they are, which a grown-up can choose for the
+// screen it's on, and who goes home when there's no room left. A creature stays until its place is needed: when
+// the world holds more than its room, the one that has been there longest goes home, back to its sheet, and
+// showing the sheet again brings it back. There's no clock, so a creature coloured in the morning is still there
+// when the parents come, unless the world needed its place (docs/decisions.md#how-long-a-creature-stays).
 
-/** How many of the children's creatures a world holds at once. */
-export const ROOM = 24;
+/** How many of the children's creatures a world can hold at once: fewer for a small screen, more for a big board. */
+export const ROOMS = [12, 24, 36] as const;
+export type Room = (typeof ROOMS)[number];
+
+/** How many it holds unless a grown-up chose otherwise: enough for a whole group to have one each. */
+export const ROOM: Room = 24;
+
+/** How big the creatures can be set to be, as a share of their size as drawn. */
+export const SIZES = { small: 0.75, medium: 1, large: 1.3 } as const;
+export type Size = keyof typeof SIZES;
 
 /** For how many seconds after a touch a creature counts as being played with, so another goes home first. */
 export const PLAYING = 30;
@@ -20,19 +29,29 @@ export type Resident = {
 };
 
 /**
- * Who goes home now that a child's drawing has come, if anyone: a sample creature while there is one, so the
- * children's own soon have the world to themselves; then, once there are more than `room`, the one that has been
- * there longest, unless a child is playing with it. `residents` are in the order they came, the newest last.
+ * The sample creature that makes way for a child's drawing as it arrives, if one is left, so the children's own
+ * soon have the world to themselves. `residents` are in the order they came.
+ */
+export function makingWay<T extends Resident>(residents: readonly T[]): T | undefined {
+	return residents.find((resident) => resident.mode !== 'leave' && resident.options.demo);
+}
+
+/**
+ * Who goes home because the world holds more than `room`, if anyone: a sample creature first, then the one that
+ * has been there longest, unless a child is playing with it, and never one still coming in. One at a time: the
+ * world asks again until it has room. `residents` are in the order they came, the newest last.
  */
 export function goingHome<T extends Resident>(
 	residents: readonly T[],
 	now: number,
-	room = ROOM
+	room: number = ROOM
 ): T | undefined {
 	const staying = residents.filter((resident) => resident.mode !== 'leave');
-	const sample = staying.find((resident) => resident.options.demo);
-	if (sample) return sample;
 	if (staying.length <= room) return undefined;
 	const settled = staying.filter((resident) => resident.mode !== 'enter');
-	return settled.find((resident) => now - resident.touched > PLAYING) ?? settled[0];
+	return (
+		settled.find((resident) => resident.options.demo) ??
+		settled.find((resident) => now - resident.touched > PLAYING) ??
+		settled[0]
+	);
 }
