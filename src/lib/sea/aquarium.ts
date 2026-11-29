@@ -53,6 +53,8 @@ export class Aquarium implements Tank {
 	private size = 1;
 	/** Seconds until it next sees whether it holds more creatures than its room. */
 	private roomClock = 0;
+	/** The drawing each child's creature came from, to bring it back when the sea opens again. */
+	private readonly drawings = new Map<Creature, Drawing>();
 	private readonly ocean = new Ocean();
 	private readonly effects = new Effects(water);
 	private readonly shapes = new Map<SpeciesId, Shape>();
@@ -96,8 +98,11 @@ export class Aquarium implements Tank {
 		this.frame = requestAnimationFrame(this.loop);
 	}
 
-	/** Builds the 3D bodies of every species and lets the sample creatures loose. */
-	async init(demo = 7) {
+	/**
+	 * Builds the 3D bodies of every species, brings back the children's creatures `kept` from the last time the sea
+	 * was open, and lets the sample creatures loose: one fewer for each child's.
+	 */
+	async init(kept: Drawing[] = [], samples = 7) {
 		for (const species of allSpecies) {
 			this.shapes.set(species.id, await buildShape(species));
 			if (this.disposed) return;
@@ -115,7 +120,8 @@ export class Aquarium implements Tank {
 			'jellyfish'
 		];
 		const random = mulberry(Date.now() % 1000);
-		for (let i = 0; i < demo; i++) {
+		for (const drawing of kept) this.settle(drawing, random);
+		for (let i = 0; i < samples - kept.length; i++) {
 			const species = speciesById[order[i % order.length]];
 			const shape = this.shapes.get(species.id)!;
 			const picture = await fakeColouring(species, shape, Math.floor(random() * 1e6));
@@ -162,12 +168,40 @@ export class Aquarium implements Tank {
 			name
 		});
 		creature.resize(this.size, true);
+		this.drawings.set(creature, drawing);
 		const rect = this.renderer.domElement.getBoundingClientRect();
 		const start = this.worldAt(from?.x ?? rect.width * 0.12, from?.y ?? rect.height * 0.85, 4);
 		creature.enter(start);
 		this.adopt(creature);
 		this.makeRoom();
 		this.chime();
+	}
+
+	/** A child's creature back in the sea it was left in: there at once, somewhere in the water. */
+	private settle(drawing: Drawing, random: () => number) {
+		const species = speciesById[drawing.species];
+		const shape = species && this.shapes.get(species.id);
+		if (!shape) return;
+		const name = drawing.name ? nameSprite(drawing.name) : undefined;
+		if (name) this.scene.add(name);
+		const creature = new Creature(species, shape, toTexture(finish(drawing.picture, shape)), {
+			name
+		});
+		creature.resize(this.size, true);
+		const z = DEPTH[0] + random() * (DEPTH[1] - DEPTH[0] - 1);
+		creature.place(
+			new THREE.Vector3((random() * 2 - 1) * this.halfWidth(z) * 0.8, -2.5 + random() * 5, z)
+		);
+		this.adopt(creature);
+		this.drawings.set(creature, drawing);
+	}
+
+	/** The drawings of the children's creatures in the sea, in the order they came, to bring back later. */
+	keepsakes() {
+		return this.creatures.flatMap((creature) => {
+			const drawing = creature.mode === 'leave' ? undefined : this.drawings.get(creature);
+			return drawing ? [drawing] : [];
+		});
 	}
 
 	private adopt(creature: Creature) {
@@ -442,6 +476,7 @@ export class Aquarium implements Tank {
 		}
 		for (let i = this.creatures.length - 1; i >= 0; i--) {
 			if (!this.creatures[i].dead) continue;
+			this.drawings.delete(this.creatures[i]);
 			this.creatures[i].dispose();
 			this.creatures.splice(i, 1);
 		}

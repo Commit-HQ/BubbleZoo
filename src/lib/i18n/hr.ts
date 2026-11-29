@@ -55,7 +55,7 @@ export const hr: Messages = {
 			},
 			{
 				title: 'Bez računa, kolačića i praćenja',
-				copy: 'Nema računa, kolačića, oglasa ni analitike. BubbleZoo ne zna tko ga koristi. Uređaj pamti samo ono što je postavila odrasla osoba: ima li zvukova, koju kameru koristiti, koji je svijet na ekranu te koliko je stvorenja i koliko su velika.'
+				copy: 'Nema računa, kolačića, oglasa ni analitike. BubbleZoo ne zna tko ga koristi. Uređaj pamti samo postavke koje je odabrala odrasla osoba, poput zvukova, kamere i svijeta na ekranu.'
 			},
 			{
 				title: 'Posluživanje',
@@ -230,6 +230,7 @@ export const hr: Messages = {
 			snap: 'Škljoc!',
 			notFound: 'Na toj fotografiji nema bojanke.',
 			otherWorld: (world: string) => `Stvorenje s te bojanke živi u drugom svijetu: ${world}.`,
+			goingTo: (world: string) => `Idemo u njegov svijet: ${world}!`,
 			start: 'Upali kameru',
 			problems: {
 				denied:
@@ -254,7 +255,11 @@ export const hr: Messages = {
 			language: 'Jezik',
 			world: {
 				title: 'Svijet',
-				hint: 'Svaki ima svoja stvorenja i svoje bojanke. Kad se svijet promijeni, stvorenja s ekrana odu.'
+				hint: 'Svaki ima svoja stvorenja i svoje bojanke. Stvorenja svakog svijeta čekaju dok je na ekranu drugi, sve dok je BubbleZoo otvoren.'
+			},
+			follow: {
+				title: 'Bojanka vodi u svoj svijet',
+				hint: 'Kad dijete pokaže bojanku iz drugog svijeta, ekran prijeđe u taj svijet i stvorenje stigne tamo. Kad je isključeno, prozorčić kaže gdje stvorenje živi.'
 			},
 			room: {
 				title: 'Koliko stvorenja odjednom',

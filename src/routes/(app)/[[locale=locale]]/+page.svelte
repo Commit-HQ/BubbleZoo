@@ -2,6 +2,7 @@
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
 	import Porthole from '#lib/app/Porthole.svelte';
+	import { Keepsakes } from '#lib/app/keepsakes.ts';
 	import SettingsDialog from '#lib/app/SettingsDialog.svelte';
 	import { defaults, loadSettings, saveSettings, type Settings } from '#lib/app/settings.ts';
 	import Icon from '#lib/components/Icon.svelte';
@@ -19,6 +20,8 @@
 	// catches the next coloured sheet. Everything lives in this page, so it must not be left: the settings open
 	// over it, and the sheets open in a new tab. three.js and the world load after the first paint, which shows
 	// the world's words on its colours. ?world= in the address opens a world for trying, without keeping it.
+	// Only one world is on the screen at a time, but every world keeps its children's creatures while the page is
+	// open (keepsakes.ts), so a sheet from another world can take the screen there, and back.
 	let { data }: PageProps = $props();
 	const t = $derived(messages[data.locale]);
 
@@ -51,10 +54,14 @@
 	let opening = 0;
 	/** Sheets caught before the world was ready, which come in once it is. */
 	const waiting: [Scanned, { x: number; y: number }][] = [];
+	/** The children's creatures of the worlds that aren't on the screen. */
+	const keepsakes = new Keepsakes();
 
 	/** Builds a world on the screen, letting the one before it go. */
 	async function open(world: WorldId) {
 		const ticket = ++opening;
+		// The world leaving the screen keeps its children's creatures; one still opening keeps what it had.
+		if (scene && ready && shown) keepsakes.keep(shown, scene.keepsakes());
 		shown = world;
 		ready = false;
 		unsupported = false;
@@ -62,6 +69,7 @@
 		scene = undefined;
 		try {
 			const definition = worldById[world];
+			const kept = keepsakes.of(world);
 			let created: Aquarium | Stage;
 			if (isLand(definition)) {
 				const { Stage } = await import('#lib/land/stage.ts');
@@ -78,7 +86,7 @@
 			created.sizeCreatures(SIZES[settings.size]);
 			// For trying things in the browser's console during development (docs/development.md).
 			if (import.meta.env.DEV) (window as unknown as { sea: unknown }).sea = created;
-			await created.init();
+			await created.init((await kept) as SeaDrawing[]);
 			if (ticket !== opening) return;
 			ready = true;
 			for (const [scanned, at] of waiting.splice(0)) comeIn(scanned, at);
@@ -125,19 +133,25 @@
 	}
 
 	function comeIn(scanned: Scanned, at: { x: number; y: number }) {
+		if (!ready) {
+			waiting.push([scanned, at]);
+			return;
+		}
 		const home = worldOf(scanned.species);
 		if (home.id !== shown) {
-			say(t.app.porthole.otherWorld(t.worlds[home.id].name));
+			if (!settings.follow) {
+				say(t.app.porthole.otherWorld(t.worlds[home.id].name));
+				return;
+			}
+			// Its world opens, keeping the one on the screen for later, and the creature arrives once it's there.
+			say(t.app.porthole.goingTo(t.worlds[home.id].name));
+			change({ ...settings, world: home.id });
+			waiting.push([scanned, at]);
 			return;
 		}
 		if (scene && 'world' in scene) scene.add(scanned, at);
 		else scene?.add(scanned as SeaDrawing, at);
 		announcement = t.worlds[home.id].arrived[scanned.species] ?? '';
-	}
-
-	function scanned(drawing: Scanned, at: { x: number; y: number }) {
-		if (ready) comeIn(drawing, at);
-		else waiting.push([drawing, at]);
 	}
 
 	function change(next: Settings) {
@@ -190,7 +204,7 @@
 			sounds={settings.sounds}
 			camera={settings.camera}
 			{notice}
-			onscanned={scanned}
+			onscanned={comeIn}
 			oncameras={(list, on) => {
 				cameras = list;
 				current = on;

@@ -211,7 +211,7 @@ export const en = {
 			},
 			{
 				title: 'No accounts, cookies, or tracking',
-				copy: 'There are no accounts, cookies, ads, or analytics. BubbleZoo doesn’t know who uses it. The device remembers only what a grown-up set: whether there are sounds, which camera to use, which world is on the screen, and how many creatures it holds and how big they are.'
+				copy: 'There are no accounts, cookies, ads, or analytics. BubbleZoo doesn’t know who uses it. The device remembers only the settings a grown-up chose, such as the sounds, the camera, and the world on the screen.'
 			},
 			{
 				title: 'Hosting',
@@ -250,6 +250,7 @@ export const en = {
 			notFound: 'There’s no colouring sheet in that photo.',
 			/** A sheet of a creature from another world than the one on the screen. */
 			otherWorld: (world: string) => `That sheet’s creature lives in another world: ${world}.`,
+			goingTo: (world: string) => `Off to its world: ${world}!`,
 			start: 'Turn on the camera',
 			problems: {
 				denied:
@@ -275,7 +276,11 @@ export const en = {
 			language: 'Language',
 			world: {
 				title: 'World',
-				hint: 'Each has creatures of its own, with sheets of their own. The creatures on the screen go when it changes.'
+				hint: 'Each has creatures of its own, with sheets of their own. Each world’s creatures wait while another is on the screen, as long as BubbleZoo stays open.'
+			},
+			follow: {
+				title: 'A sheet opens its world',
+				hint: 'When a child shows a sheet from another world, the screen goes to that world, and its creature arrives there. Turned off, the window says where the creature lives.'
 			},
 			room: {
 				title: 'How many creatures at once',

@@ -17,8 +17,8 @@
 	// The settings, for grown-ups: the dialog first asks a sum (Gate.svelte), so a child at the board doesn't get
 	// in. Every change counts at once, and the page keeps it on the device. The language is here too: choosing one
 	// goes to the same screen in that language, with the settings still open, and the creatures stay. So does the
-	// world on the screen, which lets its creatures go when it changes. Printing the sheets opens a new tab, so
-	// the screen isn't left.
+	// world on the screen; the one it replaces keeps its creatures for when it's back. Printing the sheets opens a
+	// new tab, so the screen isn't left.
 	let {
 		locale,
 		settings,
@@ -112,6 +112,12 @@
 				hint={t.settings.world.hint}
 				value={settings.world}
 				onchange={(world) => onchange({ ...settings, world })}
+			/>
+			<Switch
+				title={t.settings.follow.title}
+				hint={t.settings.follow.hint}
+				checked={settings.follow}
+				onchange={(follow) => onchange({ ...settings, follow })}
 			/>
 			<div class="grid gap-5">
 				<Choice

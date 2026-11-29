@@ -65,6 +65,8 @@ export class Stage implements Field {
 	private size = 1;
 	/** Seconds until it next sees whether it holds more creatures than its room. */
 	private roomClock = 0;
+	/** The drawing each child's creature came from, to bring it back when the world opens again. */
+	private readonly drawings = new Map<Critter, Drawing>();
 	private readonly fog: THREE.Color;
 	private readonly shapes = new Map<string, Shape>();
 	private readonly fingers = new Map<number, Finger>();
@@ -151,16 +153,20 @@ export class Stage implements Field {
 		this.frame = requestAnimationFrame(this.loop);
 	}
 
-	/** Makes every species' body and lets a few creatures coloured by the computer play. */
-	async init(demo = 6) {
+	/**
+	 * Makes every species' body, brings back the children's creatures `kept` from the last time the world was open,
+	 * and lets a few creatures coloured by the computer play: one fewer for each child's.
+	 */
+	async init(kept: Drawing[] = [], samples = 6) {
 		for (const species of this.world.species) {
 			this.shapes.set(species.id, await buildShape(species));
 			if (this.disposed) return;
 		}
 		this.ready = true;
 		const random = mulberry(Date.now() % 1000);
+		for (const drawing of kept) this.settle(drawing, random);
 		const list = this.world.species;
-		for (let i = 0; i < Math.min(demo, list.length * 2); i++) {
+		for (let i = 0; i < Math.min(samples, list.length * 2) - kept.length; i++) {
 			const species = list[i % list.length];
 			const shape = this.shapes.get(species.id)!;
 			const picture = await fakeColouring(species, shape, Math.floor(random() * 1e6));
@@ -227,9 +233,35 @@ export class Stage implements Field {
 		const start = this.worldAt(from?.x ?? rect.width * 0.12, from?.y ?? rect.height * 0.85, 4);
 		critter.enter(start);
 		this.adopt(critter);
+		this.drawings.set(critter, drawing);
 		this.makeRoom();
 		this.chime();
 		return true;
+	}
+
+	/** A child's creature back in the world it was left in: there at once, somewhere in it. */
+	private settle(drawing: Drawing, random: () => number) {
+		const species = this.world.species.find((s) => s.id === drawing.species);
+		const shape = species && this.shapes.get(species.id);
+		if (!species || !shape) return;
+		const name = drawing.name ? nameSprite(drawing.name) : undefined;
+		if (name) this.scene.add(name);
+		const critter = this.make(species, toTexture(finish(drawing.picture, shape)), { name });
+		const z = DEPTH[0] + random() * (DEPTH[1] - DEPTH[0] - 1);
+		critter.place(
+			new THREE.Vector3((random() * 2 - 1) * this.halfWidth(z) * 0.85, (random() - 0.5) * 4, z),
+			this
+		);
+		this.adopt(critter);
+		this.drawings.set(critter, drawing);
+	}
+
+	/** The drawings of the children's creatures in the world, in the order they came, to bring back later. */
+	keepsakes() {
+		return this.critters.flatMap((critter) => {
+			const drawing = critter.mode === 'leave' ? undefined : this.drawings.get(critter);
+			return drawing ? [drawing] : [];
+		});
 	}
 
 	private adopt(critter: Critter) {
@@ -603,6 +635,7 @@ export class Stage implements Field {
 		}
 		for (let i = this.critters.length - 1; i >= 0; i--) {
 			if (!this.critters[i].dead) continue;
+			this.drawings.delete(this.critters[i]);
 			this.critters[i].dispose();
 			this.critters.splice(i, 1);
 		}

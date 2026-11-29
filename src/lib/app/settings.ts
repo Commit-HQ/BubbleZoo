@@ -9,8 +9,10 @@ export type Settings = {
 	sounds: boolean;
 	/** The camera chosen in the settings, by the browser's ID for it, or none for the default one. */
 	camera: string | null;
-	/** The world on the screen: the sea, or another a grown-up chose. */
+	/** The world on the screen: the sea, or another a grown-up chose, or a child's sheet opened. */
 	world: WorldId;
+	/** Whether a sheet from another world opens its world, rather than being told where it lives. */
+	follow: boolean;
 	/** How many of the children's creatures the world holds at once (src/lib/worlds/room.ts). */
 	room: Room;
 	/** How big the creatures are: smaller leaves room for more on a big board. */
@@ -21,6 +23,7 @@ export const defaults: Settings = {
 	sounds: true,
 	camera: null,
 	world: 'sea',
+	follow: true,
 	room: ROOM,
 	size: 'medium'
 };
@@ -44,6 +47,7 @@ export function readSettings(kept: string | null): Settings {
 				? found.camera
 				: defaults.camera,
 		world: isWorld(found.world) ? found.world : defaults.world,
+		follow: typeof found.follow === 'boolean' ? found.follow : defaults.follow,
 		room: ROOMS.find((room) => room === found.room) ?? defaults.room,
 		size:
 			typeof found.size === 'string' && Object.hasOwn(SIZES, found.size)
