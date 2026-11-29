@@ -8,26 +8,19 @@
 	import { pageSvg } from '#lib/paper/sheet.ts';
 	import { appPath } from '#lib/paths.ts';
 	import { siteHost } from '#lib/project.ts';
-	import {
-		allSpecies,
-		isLand,
-		isWorld,
-		speciesName,
-		worldById,
-		worlds,
-		type WorldId
-	} from '#lib/worlds/index.ts';
+	import { allSpecies, isWorld, worldById, worlds, type WorldId } from '#lib/worlds/index.ts';
+	import { speciesName } from '#lib/worlds/words.ts';
 	import { page } from '$app/state';
 	import { inkButton } from '#lib/app/ui.ts';
 	import type { PageProps } from './$types';
 
 	// The colouring sheets, for a grown-up to print: each species on an A4 sheet of its own, lying, with the
-	// camera's markers in its corners, in the page's language. How many of each is chosen here, and they print
-	// together. The sea's settings open this page in a new tab, so the sea keeps its creatures.
+	// camera's markers in its corners, in the page's language. A world's sheets show at a time, the one the
+	// settings opened this page for (?world=), or the sea; how many of each is chosen here, and they print
+	// together. The settings open this page in a new tab, so the creatures on the screen stay.
 	let { data }: PageProps = $props();
 	const t = $derived(messages[data.locale]);
 
-	// PROTOTYPE (branch prototip/svjetovi): the sheets of one world at a time, chosen here or with ?world=.
 	let world = $state<WorldId>('sea');
 	const species = $derived(worldById[world].species);
 	let copies = $state<Record<string, number>>(Object.fromEntries(allSpecies.map((s) => [s.id, 1])));
@@ -39,12 +32,7 @@
 				pageSvg(s, {
 					title: speciesName(data.locale, s.id),
 					name: t.app.sheets.name,
-					steps: [
-						t.app.sheets.steps[0],
-						t.app.sheets.steps[1],
-						worldById[world].copy[data.locale].alive ??
-							(isLand(worldById[world]) ? t.app.porthole.alive : t.app.sheets.steps[2])
-					],
+					steps: [...t.app.sheets.steps, t.worlds[world].alive],
 					footer: `BubbleZoo · ${siteHost()}`
 				})
 			])
@@ -87,8 +75,8 @@
 			</button>
 		</div>
 
-		<!-- PROTOTYPE: which world's sheets. -->
-		<div class="mt-8 flex flex-wrap gap-2">
+		<!-- Which world's sheets: one pressed at a time. -->
+		<div class="mt-8 flex flex-wrap gap-2" role="group" aria-label={t.app.sheets.worlds}>
 			{#each worlds as option (option.id)}
 				<button
 					type="button"
@@ -96,8 +84,7 @@
 					aria-pressed={world === option.id}
 					onclick={() => (world = option.id)}
 				>
-					{option.emoji}
-					{option.copy[data.locale].name}
+					{t.worlds[option.id].name}
 				</button>
 			{/each}
 		</div>

@@ -16,15 +16,15 @@ export const hr: Messages = {
 	ogLocale: 'hr_HR',
 	title: 'Crteži oživljavaju',
 	description:
-		'BubbleZoo je besplatna aplikacija za vrtiće. Djeca oboje morsko stvorenje na ispisanoj bojanci i pokažu ga kameri, a ono zapliva u moru na velikom ekranu, gdje ga dodirom hrane. Bez prijave i oglasa, a radi i bez interneta.',
+		'BubbleZoo je besplatna aplikacija za vrtiće. Djeca oboje stvorenje na ispisanoj bojanci i pokažu ga kameri, a ono oživi na velikom ekranu: u moru, u zimi, u Kopačkom ritu, u svemiru, u šumi ili među dinosaurima. Dodirom ga hrane. Bez prijave i oglasa, a radi i bez interneta.',
 	skip: 'Preskoči na sadržaj',
 	home: 'BubbleZoo početna',
 	language: 'Jezik',
 	nav: {
-		open: 'Otvori more'
+		open: 'Otvori BubbleZoo'
 	},
 	footer: {
-		tagline: 'Oboji, pokaži i zapliva.',
+		tagline: 'Oboji, pokaži i oživi.',
 		project: 'Projekt',
 		github: 'Izvorni kod',
 		license: 'Licenca',
@@ -39,15 +39,15 @@ export const hr: Messages = {
 	privacyPolicy: {
 		title: 'Privatnost',
 		intro:
-			'BubbleZoo o vama ne sprema ništa. Dječji crteži plivaju samo na ekranu kojem su ih djeca pokazala.',
+			'BubbleZoo o vama ne sprema ništa. Dječji crteži oživljavaju samo na ekranu kojem su ih djeca pokazala.',
 		sections: [
 			{
 				title: 'Crteži',
-				copy: 'Kad dijete pokaže obojanu bojanku kameri, BubbleZoo je jednom uslika i od nje napravi stvorenje u moru, a ime napisano na bojanci pokaže kao sliku: ništa ga ne čita. Stvorenja žive samo u otvorenoj stranici. Ne spremaju se na uređaj i nijedno se ne šalje nama ni bilo kome drugome. Kad se stranica zatvori, sva otplivaju.'
+				copy: 'Kad dijete pokaže obojanu bojanku kameri, BubbleZoo je jednom uslika i od nje napravi stvorenje na ekranu, a ime napisano na bojanci pokaže kao sliku: ništa ga ne čita. Stvorenja žive samo u otvorenoj stranici. Ne spremaju se na uređaj i nijedno se ne šalje nama ni bilo kome drugome. Kad se stranica zatvori ili odabere drugi svijet, sva odu.'
 			},
 			{
 				title: 'Kamera',
-				copy: 'BubbleZoo koristi kameru dok je more otvoreno, i to nakon što preglednik zatraži vaše dopuštenje, a u njezinoj slici nekoliko puta u sekundi traži bojanku. Ono što kamera vidi pregledava se na uređaju i nigdje se ne snima niti šalje.'
+				copy: 'BubbleZoo koristi kameru dok je otvoren, i to nakon što preglednik zatraži vaše dopuštenje, a u njezinoj slici nekoliko puta u sekundi traži bojanku. Ono što kamera vidi pregledava se na uređaju i nigdje se ne snima niti šalje.'
 			},
 			{
 				title: 'Fotografija umjesto kamere',
@@ -55,7 +55,7 @@ export const hr: Messages = {
 			},
 			{
 				title: 'Bez računa, kolačića i praćenja',
-				copy: 'Nema računa, kolačića, oglasa ni analitike. BubbleZoo ne zna tko ga koristi. Uređaj pamti samo ono što je postavila odrasla osoba: ima li zvukova i koju kameru koristiti.'
+				copy: 'Nema računa, kolačića, oglasa ni analitike. BubbleZoo ne zna tko ga koristi. Uređaj pamti samo ono što je postavila odrasla osoba: ima li zvukova, koju kameru koristiti i koji je svijet na ekranu.'
 			},
 			{
 				title: 'Posluživanje',
@@ -63,7 +63,7 @@ export const hr: Messages = {
 			},
 			{
 				title: 'Brisanje',
-				copy: 'Nema se što brisati: more se isprazni kad se stranica zatvori. Postavke obrišete brisanjem podataka stranice u postavkama preglednika.'
+				copy: 'Nema se što brisati: ekran se isprazni kad se stranica zatvori. Postavke obrišete brisanjem podataka stranice u postavkama preglednika.'
 			}
 		],
 		contact: 'Imate pitanje? Pišite na'
@@ -74,23 +74,23 @@ export const hr: Messages = {
 		missingTitle: 'Ova je stranica pukla',
 		missingCopy: 'Kao balon od sapunice. Možda je adresa pogrešna ili je stranica premještena.',
 		home: 'Na početnu',
-		app: 'Natrag u more'
+		app: 'Natrag stvorenjima'
 	},
-	species: {
-		fish: 'Ribica',
-		dolphin: 'Dupin',
-		octopus: 'Hobotnica',
-		jellyfish: 'Meduza',
-		turtle: 'Kornjača',
-		seahorse: 'Morski konjić'
-	},
-	app: {
+	worlds: {
 		sea: {
+			name: 'More',
+			alive: 'Pliva!',
 			filling: 'Punim more…',
 			label:
 				'More. Dodirni vodu i nahrani stvorenja, povuci prstom i napravi struju, a dodirni stvorenje i poigraj se s njim.',
-			unsupported:
-				'Ovaj preglednik ne može nacrtati more. Otvorite BubbleZoo u novijem Chromeu, Edgeu, Firefoxu ili Safariju.',
+			species: {
+				fish: 'Ribica',
+				dolphin: 'Dupin',
+				octopus: 'Hobotnica',
+				jellyfish: 'Meduza',
+				turtle: 'Kornjača',
+				seahorse: 'Morski konjić'
+			},
 			arrived: {
 				fish: 'U moru pliva nova ribica.',
 				dolphin: 'U moru pliva novi dupin.',
@@ -98,7 +98,126 @@ export const hr: Messages = {
 				jellyfish: 'U moru pliva nova meduza.',
 				turtle: 'U moru pliva nova kornjača.',
 				seahorse: 'U moru pliva novi morski konjić.'
+			}
+		},
+		winter: {
+			name: 'Zima',
+			alive: 'Oživi!',
+			filling: 'Pada snijeg…',
+			label:
+				'Zima. Dodirni snijeg i baci stvorenjima mrkve, povuci prstom i napravi vjetar, a dodirni stvorenje i poigraj se s njim.',
+			species: {
+				penguin: 'Pingvin',
+				snowman: 'Snjegović',
+				'polar-bear': 'Polarni medvjed',
+				reindeer: 'Sob',
+				'snowy-owl': 'Snježna sova',
+				hare: 'Zec'
 			},
+			arrived: {
+				penguin: 'Stigao je novi pingvin.',
+				snowman: 'Stigao je novi snjegović.',
+				'polar-bear': 'Stigao je novi polarni medvjed.',
+				reindeer: 'Stigao je novi sob.',
+				'snowy-owl': 'Stigla je nova snježna sova.',
+				hare: 'Stigao je novi zec.'
+			}
+		},
+		wetland: {
+			name: 'Kopački rit',
+			alive: 'Oživi!',
+			filling: 'Bude se žabe…',
+			label:
+				'Kopački rit. Dodirni tlo ili vodu i baci stvorenjima mrvice, povuci prstom i napravi vjetar, a dodirni stvorenje i poigraj se s njim.',
+			species: {
+				frog: 'Žaba',
+				duck: 'Patka',
+				stork: 'Roda',
+				dragonfly: 'Vretenac',
+				'pond-turtle': 'Barska kornjača'
+			},
+			arrived: {
+				frog: 'Stigla je nova žaba.',
+				duck: 'Stigla je nova patka.',
+				stork: 'Stigla je nova roda.',
+				dragonfly: 'Stigao je novi vretenac.',
+				'pond-turtle': 'Stigla je nova barska kornjača.'
+			}
+		},
+		space: {
+			name: 'Svemir',
+			alive: 'Leti!',
+			filling: 'Palimo zvijezde…',
+			label:
+				'Svemir. Dodirni bilo gdje i ostavi stvorenjima zvjezdice, povuci prstom i pogurni ih, a dodirni stvorenje i poigraj se s njim.',
+			species: {
+				rocket: 'Raketa',
+				astronaut: 'Astronaut',
+				alien: 'Svemirac',
+				ufo: 'NLO',
+				'ringed-planet': 'Planet s prstenom',
+				comet: 'Komet'
+			},
+			arrived: {
+				rocket: 'Stigla je nova raketa.',
+				astronaut: 'Stigao je novi astronaut.',
+				alien: 'Stigao je novi svemirac.',
+				ufo: 'Stigao je novi NLO.',
+				'ringed-planet': 'Stigao je novi planet s prstenom.',
+				comet: 'Stigao je novi komet.'
+			}
+		},
+		forest: {
+			name: 'Šuma',
+			alive: 'Oživi!',
+			filling: 'Budi se šuma…',
+			label:
+				'Šuma. Dodirni tlo i baci stvorenjima žireve i bobice, povuci prstom i napravi vjetar, a dodirni stvorenje i poigraj se s njim.',
+			species: {
+				hedgehog: 'Jež',
+				squirrel: 'Vjeverica',
+				fox: 'Lisica',
+				'tawny-owl': 'Sova',
+				deer: 'Srna',
+				'brown-bear': 'Smeđi medvjed'
+			},
+			arrived: {
+				hedgehog: 'Stigao je novi jež.',
+				squirrel: 'Stigla je nova vjeverica.',
+				fox: 'Stigla je nova lisica.',
+				'tawny-owl': 'Stigla je nova sova.',
+				deer: 'Stigla je nova srna.',
+				'brown-bear': 'Stigao je novi smeđi medvjed.'
+			}
+		},
+		dinosaurs: {
+			name: 'Dinosauri',
+			alive: 'Oživi!',
+			filling: 'Legu se jaja…',
+			label:
+				'Dinosauri. Dodirni tlo i baci stvorenjima lišće, povuci prstom i napravi vjetar, a dodirni stvorenje i poigraj se s njim.',
+			species: {
+				't-rex': 'T-rex',
+				triceratops: 'Triceratops',
+				brachiosaurus: 'Brahiosaurus',
+				stegosaurus: 'Stegosaurus',
+				pterodactyl: 'Pterodaktil',
+				'dino-egg': 'Dinosaurić u jajetu'
+			},
+			arrived: {
+				't-rex': 'Stigao je novi T-rex.',
+				triceratops: 'Stigao je novi triceratops.',
+				brachiosaurus: 'Stigao je novi brahiosaurus.',
+				stegosaurus: 'Stigao je novi stegosaurus.',
+				pterodactyl: 'Stigao je novi pterodaktil.',
+				'dino-egg': 'Izlegao se novi dinosaurić.'
+			}
+		}
+	},
+	app: {
+		world: {
+			unsupported:
+				'Ovaj preglednik ne može nacrtati BubbleZoo. Otvorite ga u novijem Chromeu, Edgeu, Firefoxu ili Safariju.',
 			settings: 'Postavke'
 		},
 		porthole: {
@@ -107,8 +226,6 @@ export const hr: Messages = {
 			hold: 'Drži mirno…',
 			whole: 'Cijeli papir!',
 			snap: 'Škljoc!',
-			swims: 'Pliva!',
-			alive: 'Oživi!',
 			notFound: 'Na toj fotografiji nema bojanke.',
 			otherWorld: (world: string) => `Stvorenje s te bojanke živi u drugom svijetu: ${world}.`,
 			start: 'Upali kameru',
@@ -135,11 +252,11 @@ export const hr: Messages = {
 			language: 'Jezik',
 			world: {
 				title: 'Svijet',
-				hint: 'More ili neki drugi svijet sa svojim stvorenjima. Kad se svijet promijeni, stvorenja s ekrana odu.'
+				hint: 'Svaki ima svoja stvorenja i svoje bojanke. Kad se svijet promijeni, stvorenja s ekrana odu.'
 			},
 			sounds: {
 				title: 'Zvukovi',
-				hint: 'Mjehurići gdje prst dotakne vodu, zvončići za novo stvorenje i škljocaj kamere.'
+				hint: 'Pucketanje gdje prst dotakne, zvončići za novo stvorenje i škljocaj kamere.'
 			},
 			camera: {
 				title: 'Kamera',
@@ -148,13 +265,13 @@ export const hr: Messages = {
 			},
 			fullscreen: {
 				title: 'Cijeli zaslon',
-				hint: 'More ispuni cijelu ploču, bez traka preglednika.',
+				hint: 'BubbleZoo ispuni cijelu ploču, bez traka preglednika.',
 				enter: 'Cijeli zaslon',
 				leave: 'Izađi iz cijelog zaslona'
 			},
 			sheets: {
 				title: 'Bojanke',
-				hint: 'Ispišite morska stvorenja koja će djeca bojati. Otvaraju se u novoj kartici, pa more ovdje i dalje pliva.',
+				hint: 'Ispišite stvorenja koja će djeca bojati. Otvaraju se u novoj kartici, pa stvorenja ostaju ovdje.',
 				open: 'Ispiši bojanke'
 			},
 			photo: {
@@ -169,13 +286,13 @@ export const hr: Messages = {
 			eyebrow: 'Za odrasle',
 			intro:
 				'Ispišite na papir A4, položeno. Crni kvadratići u kutovima su za kameru, pa neka ostanu čisti i vidljivi. Djeca boje unutar obrisa, a ime može napisati i odrasla osoba.',
-			show: 'Kad oboji, dijete pokaže bojanku kameri u okruglom prozorčiću mora, cijelu i mirno, dok ne škljocne.',
+			show: 'Kad oboji, dijete pokaže bojanku kameri u okruglom prozorčiću na ekranu, cijelu i mirno, dok ne škljocne.',
+			worlds: 'Svjetovi',
 			print: (count: number) => `Ispiši ${sheets(count)}`,
 			fewer: (species: string) => `${species}: jedna bojanka manje`,
 			more: (species: string) => `${species}: jedna bojanka više`,
-			back: 'Natrag u more',
 			name: 'Ime:',
-			steps: ['Oboji.', 'Pokaži.', 'Pliva!']
+			steps: ['Oboji.', 'Pokaži.']
 		}
 	}
 };

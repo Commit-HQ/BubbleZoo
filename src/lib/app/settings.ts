@@ -8,7 +8,7 @@ export type Settings = {
 	sounds: boolean;
 	/** The camera chosen in the settings, by the browser's ID for it, or none for the default one. */
 	camera: string | null;
-	/** PROTOTYPE: the world on the screen, the sea or another. */
+	/** The world on the screen: the sea, or another a grown-up chose. */
 	world: WorldId;
 };
 

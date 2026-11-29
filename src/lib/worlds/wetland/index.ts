@@ -1,41 +1,11 @@
-// PROTOTYPE (branch prototip/svjetovi). Kopački rit: a wetland in the afternoon, with a pond across the middle,
+// Kopački rit: a wetland in the afternoon, with a pond across the middle,
 // reeds, water lilies and willows. A touch drops crumbs and rings the water.
 
 import type { LandWorld } from '../types.ts';
 import { species } from './species.ts';
 
-const hr: Record<string, [string, string]> = {
-	frog: ['Žaba', 'Stigla je nova žaba.'],
-	duck: ['Patka', 'Stigla je nova patka.'],
-	stork: ['Roda', 'Stigla je nova roda.'],
-	dragonfly: ['Vretenac', 'Stigao je novi vretenac.'],
-	'pond-turtle': ['Barska kornjača', 'Stigla je nova barska kornjača.']
-};
-const en: Record<string, string> = {
-	frog: 'Frog',
-	duck: 'Duck',
-	stork: 'Stork',
-	dragonfly: 'Dragonfly',
-	'pond-turtle': 'Pond turtle'
-};
-
 export const wetland: LandWorld = {
 	id: 'wetland',
-	emoji: '🐸',
-	copy: {
-		hr: {
-			name: 'Kopački rit',
-			alive: 'Oživi!',
-			species: Object.fromEntries(Object.entries(hr).map(([id, [name]]) => [id, name])),
-			arrived: (id) => hr[id]?.[1] ?? 'Stiglo je novo stvorenje.'
-		},
-		en: {
-			name: 'Kopački rit wetland',
-			alive: 'It’s alive!',
-			species: en,
-			arrived: (id) => `A new ${(en[id] ?? 'creature').toLowerCase()} has arrived.`
-		}
-	},
 	species,
 	scene: {
 		sky: {

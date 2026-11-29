@@ -1,4 +1,4 @@
-// PROTOTYPE (branch prototip/svjetovi). Winter's creatures, in units of the 1000 × 560 drawing area: their
+// Winter's creatures, in units of the 1000 × 560 drawing area: their
 // drawings for the sheets and bodies, how each moves, and what it does when touched. Numbers 6 to 11.
 
 import { blob, circle, line, mirror, tube, type Pt } from '#lib/paper/art.ts';

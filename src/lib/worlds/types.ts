@@ -1,6 +1,6 @@
-// PROTOTYPE (branch prototip/svjetovi). What every world is made of, as plain data: its creatures' drawings,
-// how they move, what a touch does, and the scene they live in. The sea has an engine of its own
-// (src/lib/sea); every other world is drawn by the land engine (src/lib/land) from this data alone.
+// What every world is made of, as plain data: its creatures' drawings, how they move, what a touch does, and the
+// scene they live in. The sea has an engine of its own (src/lib/sea); every other world is drawn by the land
+// engine (src/lib/land) from this data alone. A world's words are in the interface copy (src/lib/i18n).
 
 import type { Pt } from '#lib/paper/art.ts';
 
@@ -86,7 +86,6 @@ export type Prop =
 	| { kind: 'mushroom'; count: number; colour: string }
 	| { kind: 'volcano'; count: number; colour: string; glow: string }
 	| { kind: 'planet'; count: number; colours: string[]; ring?: string }
-	| { kind: 'snowman'; count: number; colour: string }
 	| { kind: 'igloo'; count: number; colour: string };
 
 /** Small things drifting in the air: falling snow or leaves, fireflies, twinkling stars, floating dust. */
@@ -126,25 +125,8 @@ export type Touch = {
 	burst: 'snow' | 'leaves' | 'sparkles' | 'ripple' | 'dust';
 };
 
-/** A world's name, its species' names, and a sentence for screen readers when a creature arrives. */
-export type WorldCopy = {
-	name: string;
-	/** Each species' name, by its id: a sheet's title. */
-	species: Record<string, string>;
-	/** Said when a child's drawing of the species with this id arrives. */
-	arrived: (id: string) => string;
-	/**
-	 * The last of a sheet's three steps, which the porthole also says once a creature is in, such as "Pliva!"
-	 * in the sea. Land worlds without one say that the drawing comes alive.
-	 */
-	alive?: string;
-};
-
 export type World = {
 	id: WorldId;
-	/** An emoji for the world, for grown-ups choosing one in the settings. */
-	emoji: string;
-	copy: { hr: WorldCopy; en: WorldCopy };
 	species: Figure[];
 };
 

@@ -10,7 +10,7 @@ Children colour printed sheets, and each sheet carries four ArUco markers, one i
 
 ## Consequences
 
-- **A species' number is for good.** Sheets that were printed carry it in their markers, so it never changes and is never given to another creature; a new creature takes the next number (`index` in `src/lib/sea/species.ts`, checked by `src/lib/paper/sheet.test.ts`). The dictionary has 250 markers, enough for 62 species.
+- **A species' number is for good.** Sheets that were printed carry it in their markers, so it never changes and is never given to another creature; a new creature takes the next free number of its world's block of six (`index` in each world's species, registered in `src/lib/worlds/index.ts` and checked by `src/lib/paper/sheet.test.ts` and `src/lib/worlds/worlds.test.ts`). The dictionary has 250 markers, enough for 62 species, ten worlds of six.
 - **So is the sheet's layout.** Where the drawing and the name's line sit (`ART` and `NAME` in `src/lib/paper/sheet.ts`) is how every printed sheet is read. A creature whose drawing changes needs a new species number; the old one stays, so old sheets still swim.
 - **The corners must stay clean.** A child who colours a marker in, or a sheet cut down to the drawing, can't be read; two markers of four are enough, so a hand or a crayon line over one doesn't matter. The sheets say so to grown-ups, and the porthole asks for "the whole sheet!" while it sees too few.
 - **The markers sit 10 mm from the paper's edges**, inside what any printer prints. A printer that scales the page to fit shrinks the markers and the drawing together, which reads the same.

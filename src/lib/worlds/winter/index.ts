@@ -1,43 +1,11 @@
-// PROTOTYPE (branch prototip/svjetovi). Winter: a snowy clearing among pines, with falling snow, an igloo,
+// Winter: a snowy clearing among pines, with falling snow, an igloo,
 // and creatures of the cold. A touch drops carrots and throws up a puff of snow.
 
 import type { LandWorld } from '../types.ts';
 import { species } from './species.ts';
 
-const hr: Record<string, [string, string]> = {
-	penguin: ['Pingvin', 'Stigao je novi pingvin.'],
-	snowman: ['Snjegović', 'Stigao je novi snjegović.'],
-	'polar-bear': ['Polarni medvjed', 'Stigao je novi polarni medvjed.'],
-	reindeer: ['Sob', 'Stigao je novi sob.'],
-	'snowy-owl': ['Snježna sova', 'Stigla je nova snježna sova.'],
-	hare: ['Zec', 'Stigao je novi zec.']
-};
-const en: Record<string, string> = {
-	penguin: 'Penguin',
-	snowman: 'Snowman',
-	'polar-bear': 'Polar bear',
-	reindeer: 'Reindeer',
-	'snowy-owl': 'Snowy owl',
-	hare: 'Hare'
-};
-
 export const winter: LandWorld = {
 	id: 'winter',
-	emoji: '❄️',
-	copy: {
-		hr: {
-			name: 'Zima',
-			alive: 'Oživi!',
-			species: Object.fromEntries(Object.entries(hr).map(([id, [name]]) => [id, name])),
-			arrived: (id) => hr[id]?.[1] ?? 'Stiglo je novo stvorenje.'
-		},
-		en: {
-			name: 'Winter',
-			alive: 'It’s alive!',
-			species: en,
-			arrived: (id) => `A new ${(en[id] ?? 'creature').toLowerCase()} has arrived.`
-		}
-	},
 	species,
 	scene: {
 		sky: {

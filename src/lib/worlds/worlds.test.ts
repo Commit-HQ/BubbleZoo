@@ -1,8 +1,9 @@
 import { expect, it } from 'vitest';
-import { allSpecies, speciesCount, worlds } from './index.ts';
+import { messages } from '#lib/i18n/index.ts';
+import { allSpecies, isLand, speciesCount, worlds } from './index.ts';
 
-// PROTOTYPE (branch prototip/svjetovi): every world's species share one row of numbers, which printed sheets
-// carry in their markers, so no two may share a number or a name.
+// Every world's species share one row of numbers, which printed sheets carry in their markers, so no two may
+// share a number or an id (docs/adr/0002-a-sheet-that-names-itself.md).
 it('gives every species of every world a number and an id of its own', () => {
 	const numbers = allSpecies.map((s) => s.index);
 	expect(new Set(numbers).size).toBe(numbers.length);
@@ -20,10 +21,63 @@ it('keeps each world’s species in its own block of numbers', () => {
 		}
 });
 
-it('names every species in both languages', () => {
-	for (const world of worlds)
-		for (const s of world.species) {
-			expect(world.copy.hr.species[s.id], `${s.id} in Croatian`).toBeTruthy();
-			expect(world.copy.en.species[s.id], `${s.id} in English`).toBeTruthy();
+it('names every species, and says when one arrives, in both languages', () => {
+	for (const locale of ['hr', 'en'] as const)
+		for (const world of worlds) {
+			const words = messages[locale].worlds[world.id];
+			const ids = world.species.map((s) => s.id).sort();
+			expect(Object.keys(words.species).sort()).toEqual(ids);
+			expect(Object.keys(words.arrived).sort()).toEqual(ids);
 		}
+});
+
+/** The box of an outline's paths: straight lines through points (M, L) and the arcs of circles (a). */
+function bounds(paths: string[]) {
+	let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+	const take = (x: number, y: number) => {
+		[x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)];
+	};
+	for (const path of paths) {
+		const tokens = path.match(/[MLZa]|-?\d+(\.\d+)?/g)!;
+		let [cx, cy] = [0, 0];
+		let command = 'M';
+		for (let i = 0; i < tokens.length;) {
+			if (/[MLZa]/.test(tokens[i])) command = tokens[i++];
+			if (command === 'Z') continue;
+			if (command === 'a') {
+				const [rx, ry, , , , dx, dy] = tokens.slice(i, i + 7).map(Number);
+				take(cx + dx / 2 - rx, cy + dy / 2 - ry);
+				take(cx + dx / 2 + rx, cy + dy / 2 + ry);
+				[cx, cy] = [cx + dx, cy + dy];
+				i += 7;
+			} else {
+				[cx, cy] = [Number(tokens[i]), Number(tokens[i + 1])];
+				take(cx, cy);
+				i += 2;
+			}
+		}
+	}
+	return [x0, y0, x1, y1];
+}
+
+it('draws every creature inside the drawing area, with its eyes inside its outline’s box', () => {
+	for (const s of allSpecies) {
+		const [x0, y0, x1, y1] = bounds(s.shapes);
+		expect(x0, s.id).toBeGreaterThanOrEqual(0);
+		expect(y0, s.id).toBeGreaterThanOrEqual(0);
+		expect(x1, s.id).toBeLessThanOrEqual(1000);
+		expect(y1, s.id).toBeLessThanOrEqual(560);
+		for (const eye of s.eyes) {
+			expect(eye.x, s.id).toBeGreaterThan(x0);
+			expect(eye.x, s.id).toBeLessThan(x1);
+			expect(eye.y, s.id).toBeGreaterThan(y0);
+			expect(eye.y, s.id).toBeLessThan(y1);
+		}
+	}
+});
+
+it('gives every sun a colour its glow can fade', () => {
+	for (const world of worlds)
+		if (isLand(world) && world.scene.sky.sun)
+			expect(world.scene.sky.sun.colour).toMatch(/^#[0-9a-f]{6}$/i);
 });

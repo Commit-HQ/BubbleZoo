@@ -32,14 +32,14 @@ The camera needs a secure context. On the computer running the server, `localhos
 
 The development server has no service worker, so the app doesn't work offline there, and measures nothing about speed: use a production build (`npm run build && npm run preview`) for that.
 
-`npm test` covers what the code guarantees rather than component markup: finding a sheet in a photo drawn pixel by pixel at an angle, with and without a covered marker, and flattening it (`src/lib/paper/scan.test.ts`); the homography; every species' permanent number and markers; the settings and the sum that guards them; paths; both dictionaries; the CSP's hash of SvelteKit's announcer; and the changelog. The camera, WebGL, and the service worker need a browser: before a release, print a few sheets, colour them, and show them to the camera of a real board or tablet, in its usual light; feed, drag, and touch each kind of creature with several fingers at once; and open the sea again without a network.
+`npm test` covers what the code guarantees rather than component markup: finding a sheet in a photo drawn pixel by pixel at an angle, with and without a covered marker, and flattening it (`src/lib/paper/scan.test.ts`); the homography; every species' permanent number and markers, and every world's block of numbers; that every creature is drawn inside the drawing area and named in both languages; the settings and the sum that guards them; paths; both dictionaries; the CSP's hash of SvelteKit's announcer; and the changelog. The camera, WebGL, and the service worker need a browser: before a release, print a few sheets, colour them, and show them to the camera of a real board or tablet, in its usual light; feed, drag, and touch each kind of creature in every world with several fingers at once; and open the screen again without a network.
 
 ## A camera without a child
 
-`npm run fake-camera` draws coloured sheets held at an angle on a table under a warm lamp, and writes them as videos into `fake-camera/` (Git ignores it): a second and a half of the empty table, then five seconds of the sheet. It needs `rsvg-convert`, ImageMagick (`magick`), and `ffmpeg`. Name the species, and `--lang en` for English sheets:
+`npm run fake-camera` draws coloured sheets held at an angle on a table under a warm lamp, and writes them as videos into `fake-camera/` (Git ignores it): a second and a half of the empty table, then five seconds of the sheet. It needs `rsvg-convert`, ImageMagick (`magick`), and `ffmpeg`. Name the species, of any world, and `--lang en` for English sheets:
 
 ```sh
-npm run fake-camera -- fish octopus --lang en
+npm run fake-camera -- fish penguin t-rex --lang en
 ```
 
 Chrome plays such a video as its camera when started with these flags, with the address of the development server:
@@ -52,7 +52,7 @@ Chrome plays such a video as its camera when started with these flags, with the 
   http://localhost:5173
 ```
 
-The sheet appears after the table, the porthole catches it, and the fish swims in. The video loops, so the same sheet is caught again each time it comes back. During development the sea is also `window.sea` in the browser's console, for looking at the creatures (`sea.creatures`) or the food (`sea.food`). Headless Chrome draws the sea too, slowly, with `--enable-unsafe-swiftshader --use-angle=swiftshader`.
+The sheet appears after the table, the porthole catches it, and the fish swims in; for a creature of another world, open that world first, with `?world=winter` (or `wetland`, `space`, `forest`, `dinosaurs`) in the address. The video loops, so the same sheet is caught again each time it comes back. During development the world on the screen is also `window.sea` in the browser's console, for looking at its creatures or its food. Headless Chrome draws the sea too, slowly, with `--enable-unsafe-swiftshader --use-angle=swiftshader`.
 
 ## Pictures
 
@@ -99,13 +99,15 @@ The footer shows the version alone only for a build of the tagged commit with no
 ```text
 src/
   lib/
-    app/                The sea's screens: the porthole, the settings, the sum that guards them
+    app/                The screen's parts: the porthole, the settings, the world chooser, the sum that guards them
     assets/             The logo, the popped bubble, and the link preview
     components/         Components shared by the pages: header, icons, language switch
-    i18n/               Croatian and English copy, for the screens and the sheets
+    i18n/               Croatian and English copy, for the screens, the worlds, and the sheets
     media/              The camera and the sounds
     paper/              The colouring sheets: layout, markers, homography, scanning, and its worker
-    sea/                The sea: species, bodies, creatures, water, and the scene
+    land/               The engine of every world but the sea: stage, creatures, scenery, particles
+    sea/                The sea's engine: species, bodies, creatures, water, and the scene
+    worlds/             Every world as data, and every species by number
     styles/             Tailwind entry, fonts, theme tokens, base styles
     paths.ts            Site paths
     project.ts          Project links and absolute URLs

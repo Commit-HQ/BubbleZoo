@@ -1,4 +1,4 @@
-// PROTOTYPE (branch prototip/svjetovi). Kopački rit's creatures, in units of the 1000 × 560 drawing area: their
+// Kopački rit's creatures, in units of the 1000 × 560 drawing area: their
 // drawings for the sheets and bodies, how each moves, and what it does when touched. Numbers 12 to 16; 17, the
 // last of the wetland's block, is free.
 

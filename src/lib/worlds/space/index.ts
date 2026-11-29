@@ -1,45 +1,11 @@
-// PROTOTYPE (branch prototip/svjetovi). Space: no ground and no weight, planets far off, and stars that
+// Space: no ground and no weight, planets far off, and stars that
 // twinkle. A touch leaves little stars for the creatures and a burst of sparkles.
 
 import type { LandWorld } from '../types.ts';
 import { species } from './species.ts';
 
-const hr: Record<string, [string, string]> = {
-	rocket: ['Raketa', 'Stigla je nova raketa.'],
-	astronaut: ['Astronaut', 'Stigao je novi astronaut.'],
-	alien: ['Svemirac', 'Stigao je novi svemirac.'],
-	ufo: ['NLO', 'Stigao je novi NLO.'],
-	'ringed-planet': ['Planet s prstenom', 'Stigao je novi planet s prstenom.'],
-	comet: ['Komet', 'Stigao je novi komet.']
-};
-const en: Record<string, [string, string]> = {
-	rocket: ['Rocket', 'A new rocket has arrived.'],
-	astronaut: ['Astronaut', 'A new astronaut has arrived.'],
-	alien: ['Alien', 'A new alien has arrived.'],
-	ufo: ['UFO', 'A new UFO has arrived.'],
-	'ringed-planet': ['Ringed planet', 'A new ringed planet has arrived.'],
-	comet: ['Comet', 'A new comet has arrived.']
-};
-const names = (copy: Record<string, [string, string]>) =>
-	Object.fromEntries(Object.entries(copy).map(([id, [name]]) => [id, name]));
-
 export const space: LandWorld = {
 	id: 'space',
-	emoji: '🚀',
-	copy: {
-		hr: {
-			name: 'Svemir',
-			alive: 'Leti!',
-			species: names(hr),
-			arrived: (id) => hr[id]?.[1] ?? 'Stiglo je novo stvorenje.'
-		},
-		en: {
-			name: 'Space',
-			alive: 'It flies!',
-			species: names(en),
-			arrived: (id) => en[id]?.[1] ?? 'A new creature has arrived.'
-		}
-	},
 	species,
 	scene: {
 		sky: {

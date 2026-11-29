@@ -1,4 +1,4 @@
-// PROTOTYPE (branch prototip/svjetovi). A land world on the whole screen of a smart board, built from its plain
+// A land world on the whole screen of a smart board, built from its plain
 // description (src/lib/worlds): the scenery, the creatures, food, and many fingers at once. Touching the ground
 // or the sky drops food (holding drops more), dragging makes a wind, and touching a creature makes it play.
 // It works as the sea's Aquarium does, so the page can hold either.
@@ -8,7 +8,7 @@ import { audio, boing, growl, pentatonic, pop, tone, wake } from '#lib/media/sou
 import { buildShape, type Shape } from '#lib/sea/mesh.ts';
 import { fakeColouring, finish, mulberry, nameSprite, toTexture } from '#lib/sea/paint.ts';
 import type { LandSpecies, LandWorld, Reaction } from '#lib/worlds/types.ts';
-import { Critter, DEPTH, SPACE, type Field } from './critter.ts';
+import { Critter, DEPTH, type Field } from './critter.ts';
 import { Kind, Particles, type Food } from './particles.ts';
 import { GROUND, ground, hills, props, sky, water } from './scenery.ts';
 
@@ -257,13 +257,12 @@ export class Stage implements Field {
 	}
 
 	// Field: what the creatures ask of the world.
-	eat(food: Food, critter: Critter) {
+	eat(food: Food) {
 		food.eaten = true;
 		this.particles.burst(Kind.Sparkle, food.position, ['#fff6b0', '#ffffff'], 4, {
 			size: 0.25,
 			life: 0.7
 		});
-		void critter;
 		this.safe(() =>
 			tone(pentatonic(8 + Math.floor(Math.random() * 5)), { instrument: 'xylophone', gain: 0.08 })
 		);
@@ -575,7 +574,6 @@ export class Stage implements Field {
 			Math.cos(this.time * 55) * 0.04 * this.shake,
 			0
 		);
-		void SPACE;
 	}
 
 	dispose() {

@@ -16,11 +16,11 @@ BubbleZoo is a static site: every page is prerendered to a file, and nothing run
 
 ## On a smart board
 
-Open the address in the board's browser (Chrome or Edge on most boards, or a computer connected to it), allow the camera when asked, and, in the settings behind the cog, choose the camera that faces the children and turn on full screen. Once opened, the sea works without the internet. Sheets print from the same settings, on any printer the board or another computer reaches.
+Open the address in the board's browser (Chrome or Edge on most boards, or a computer connected to it), allow the camera when asked, and, in the settings behind the cog, choose the world, the camera that faces the children, and full screen. Once opened, every world works without the internet. Sheets print from the same settings, on any printer the board or another computer reaches.
 
 ## Updates
 
-Run `npm run deploy` again. Devices that have opened BubbleZoo keep a copy of the version they have, which their service worker swaps for the new one in the background the next time they're online. An open sea keeps running the version it started with, so its creatures stay, and the new version comes the next time the sea is opened.
+Run `npm run deploy` again. Devices that have opened BubbleZoo keep a copy of the version they have, which their service worker swaps for the new one in the background the next time they're online. An open screen keeps running the version it started with, so its creatures stay, and the new version comes the next time BubbleZoo is opened.
 
 ## Privacy
 

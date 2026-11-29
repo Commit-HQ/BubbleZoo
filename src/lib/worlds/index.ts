@@ -1,8 +1,7 @@
-// PROTOTYPE (branch prototip/svjetovi). Every world BubbleZoo has, and every species of every world by its
-// permanent number, so a sheet from any world is known by its markers (docs/adr/0002-a-sheet-that-names-itself.md).
-// Light enough for the scanning worker: drawings and words, no scenes.
+// Every world BubbleZoo has, and every species of every world by its permanent number, so a sheet from any world
+// is known by its markers (docs/adr/0002-a-sheet-that-names-itself.md). Light enough for the scanning worker:
+// drawings and plain data, no words and no scenes; the words are in src/lib/i18n, through words.ts.
 
-import type { Locale } from '#lib/i18n/locales.ts';
 import { dinosaurs } from './dinosaurs/index.ts';
 import { forest } from './forest/index.ts';
 import { sea } from './sea.ts';
@@ -46,7 +45,7 @@ export function worldOf(id: string): World {
 	return homes.get(id) ?? sea;
 }
 
-/** A species' name, a sheet's title, in a language. */
-export function speciesName(locale: Locale, id: string) {
-	return worldOf(id).copy[locale].species[id] ?? id;
+/** The colours a world is shown in where it's chosen: its sky's, from the top down. */
+export function skyOf(world: World): [string, string] {
+	return isLand(world) ? [world.scene.sky.top, world.scene.sky.horizon] : ['#3fa9d8', '#06244f'];
 }

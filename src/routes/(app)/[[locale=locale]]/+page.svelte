@@ -13,12 +13,11 @@
 	import { isLand, isWorld, worldById, worldOf, type WorldId } from '#lib/worlds/index.ts';
 	import type { PageProps } from './$types';
 
-	// The sea, the app's home, on the whole screen of a smart board: the children's drawings swim in it, a touch
-	// feeds them or plays with one, and the porthole in the corner catches the next coloured sheet. Everything
-	// lives in this page, so it must not be left: the settings open over it, and the sheets open in a new tab.
-	// three.js and the sea load after the first paint, which shows the words "Filling the sea…" on the sea's
-	// colours. PROTOTYPE (branch prototip/svjetovi): the screen can hold another world instead of the sea,
-	// chosen in the settings, or with ?world= in the address.
+	// The app's home, on the whole screen of a smart board: a world, the sea unless a grown-up chose another, where
+	// the children's drawings come alive. A touch feeds them or plays with one, and the porthole in the corner
+	// catches the next coloured sheet. Everything lives in this page, so it must not be left: the settings open
+	// over it, and the sheets open in a new tab. three.js and the world load after the first paint, which shows
+	// the world's words on its colours. ?world= in the address opens a world for trying, without keeping it.
 	let { data }: PageProps = $props();
 	const t = $derived(messages[data.locale]);
 
@@ -37,7 +36,6 @@
 	let notice = $state<string>();
 	let noticeTimer = 0;
 	let shown = $state<WorldId>();
-	/** What the porthole says once a creature is in: the sea's "It swims!", or the world's own word. */
 	/** While a land world loads, its sky's colours instead of the sea's (set in the browser only, by the CSSOM). */
 	const sky = $derived.by(() => {
 		const world = shown ? worldById[shown] : undefined;
@@ -45,11 +43,8 @@
 			? `linear-gradient(${world.scene.sky.top}, ${world.scene.sky.horizon})`
 			: undefined;
 	});
-	const swims = $derived.by(() => {
-		const world = shown ? worldById[shown] : undefined;
-		if (!world || !isLand(world)) return t.app.porthole.swims;
-		return world.copy[data.locale].alive ?? t.app.porthole.alive;
-	});
+	/** The words of the world on the screen: what it says while it opens, what it does, its creatures' names. */
+	const words = $derived(t.worlds[shown ?? settings.world]);
 	let opening = 0;
 	/** Sheets caught before the world was ready, which come in once it is. */
 	const waiting: [Scanned, { x: number; y: number }][] = [];
@@ -126,12 +121,12 @@
 	function comeIn(scanned: Scanned, at: { x: number; y: number }) {
 		const home = worldOf(scanned.species);
 		if (home.id !== shown) {
-			say(t.app.porthole.otherWorld(home.copy[data.locale].name));
+			say(t.app.porthole.otherWorld(t.worlds[home.id].name));
 			return;
 		}
 		if (scene && 'world' in scene) scene.add(scanned, at);
 		else scene?.add(scanned as SeaDrawing, at);
-		announcement = home.copy[data.locale].arrived(scanned.species);
+		announcement = t.worlds[home.id].arrived[scanned.species] ?? '';
 	}
 
 	function scanned(drawing: Scanned, at: { x: number; y: number }) {
@@ -158,19 +153,19 @@
 	class="fixed inset-0 sea overflow-hidden bg-linear-to-b from-[#3fa9d8] via-[#0d63a5] to-[#06244f]"
 	style:background={sky}
 >
-	<div bind:this={host} class="absolute inset-0" role="img" aria-label={t.app.sea.label}></div>
+	<div bind:this={host} class="absolute inset-0" role="img" aria-label={words.label}></div>
 
 	{#if unsupported}
 		<p
 			class="absolute inset-x-6 top-1/2 mx-auto max-w-xl -translate-y-1/2 rounded-3xl bg-white/90 p-6 text-center text-lg font-semibold text-ink"
 		>
-			{t.app.sea.unsupported}
+			{t.app.world.unsupported}
 		</p>
 	{:else if !ready}
 		<p
 			class="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 text-center font-display text-4xl font-bold text-white/85"
 		>
-			{t.app.sea.filling}
+			{words.filling}
 		</p>
 	{/if}
 
@@ -179,7 +174,8 @@
 	{#if loaded}
 		<Porthole
 			bind:this={porthole}
-			t={{ ...t.app.porthole, swims }}
+			t={t.app.porthole}
+			alive={words.alive}
 			sounds={settings.sounds}
 			camera={settings.camera}
 			{notice}
@@ -195,7 +191,7 @@
 	<button
 		type="button"
 		class="fixed top-[max(0.75rem,env(safe-area-inset-top))] right-[max(0.75rem,env(safe-area-inset-right))] z-30 grid size-12 place-items-center rounded-full bg-black/25 text-white/80 ring-1 ring-white/20 backdrop-blur transition hover:bg-black/40 hover:text-white"
-		aria-label={t.app.sea.settings}
+		aria-label={t.app.world.settings}
 		onclick={() => (settingsOpen = true)}
 	>
 		<Icon name="settings" class="size-6" />

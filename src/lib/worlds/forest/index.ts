@@ -1,43 +1,11 @@
-// PROTOTYPE (branch prototip/svjetovi). The forest in autumn: a clearing among trees and pines, with
+// The forest in autumn: a clearing among trees and pines, with
 // mushrooms, ferns and falling leaves. A touch drops acorns and berries and shakes down leaves.
 
 import type { LandWorld } from '../types.ts';
 import { species } from './species.ts';
 
-const hr: Record<string, [string, string]> = {
-	hedgehog: ['Jež', 'Stigao je novi jež.'],
-	squirrel: ['Vjeverica', 'Stigla je nova vjeverica.'],
-	fox: ['Lisica', 'Stigla je nova lisica.'],
-	'tawny-owl': ['Sova', 'Stigla je nova sova.'],
-	deer: ['Srna', 'Stigla je nova srna.'],
-	'brown-bear': ['Smeđi medvjed', 'Stigao je novi smeđi medvjed.']
-};
-const en: Record<string, string> = {
-	hedgehog: 'Hedgehog',
-	squirrel: 'Squirrel',
-	fox: 'Fox',
-	'tawny-owl': 'Tawny owl',
-	deer: 'Deer',
-	'brown-bear': 'Brown bear'
-};
-
 export const forest: LandWorld = {
 	id: 'forest',
-	emoji: '🦔',
-	copy: {
-		hr: {
-			name: 'Šuma',
-			alive: 'Oživi!',
-			species: Object.fromEntries(Object.entries(hr).map(([id, [name]]) => [id, name])),
-			arrived: (id) => hr[id]?.[1] ?? 'Stiglo je novo stvorenje.'
-		},
-		en: {
-			name: 'The forest',
-			alive: 'It’s alive!',
-			species: en,
-			arrived: (id) => `A new ${(en[id] ?? 'creature').toLowerCase()} has arrived.`
-		}
-	},
 	species,
 	scene: {
 		sky: {

@@ -1,45 +1,11 @@
-// PROTOTYPE (branch prototip/svjetovi). Dinosaurs: a warm, ancient valley with palms, ferns, and a smoking
+// Dinosaurs: a warm, ancient valley with palms, ferns, and a smoking
 // volcano. A touch drops fresh leaves and raises a puff of dust.
 
 import type { LandWorld } from '../types.ts';
 import { species } from './species.ts';
 
-const hr: Record<string, [string, string]> = {
-	't-rex': ['T-rex', 'Stigao je novi T-rex.'],
-	triceratops: ['Triceratops', 'Stigao je novi triceratops.'],
-	brachiosaurus: ['Brahiosaurus', 'Stigao je novi brahiosaurus.'],
-	stegosaurus: ['Stegosaurus', 'Stigao je novi stegosaurus.'],
-	pterodactyl: ['Pterodaktil', 'Stigao je novi pterodaktil.'],
-	'dino-egg': ['Dinosaurić u jajetu', 'Izlegao se novi dinosaurić.']
-};
-const en: Record<string, [string, string]> = {
-	't-rex': ['T-rex', 'A new T-rex has arrived.'],
-	triceratops: ['Triceratops', 'A new triceratops has arrived.'],
-	brachiosaurus: ['Brachiosaurus', 'A new brachiosaurus has arrived.'],
-	stegosaurus: ['Stegosaurus', 'A new stegosaurus has arrived.'],
-	pterodactyl: ['Pterodactyl', 'A new pterodactyl has arrived.'],
-	'dino-egg': ['Baby dinosaur', 'A new baby dinosaur has hatched.']
-};
-const names = (copy: Record<string, [string, string]>) =>
-	Object.fromEntries(Object.entries(copy).map(([id, [name]]) => [id, name]));
-
 export const dinosaurs: LandWorld = {
 	id: 'dinosaurs',
-	emoji: '🦕',
-	copy: {
-		hr: {
-			name: 'Dinosauri',
-			alive: 'Oživi!',
-			species: names(hr),
-			arrived: (id) => hr[id]?.[1] ?? 'Stiglo je novo stvorenje.'
-		},
-		en: {
-			name: 'Dinosaurs',
-			alive: 'It’s alive!',
-			species: names(en),
-			arrived: (id) => en[id]?.[1] ?? 'A new creature has arrived.'
-		}
-	},
 	species,
 	scene: {
 		sky: {

@@ -1,4 +1,4 @@
-// PROTOTYPE (branch prototip/svjetovi). One creature in a land world: the same inflated body as in the sea,
+// One creature in a land world: the same inflated body as in the sea,
 // with the child's drawing as its texture, moved by its species' `motion`: legs that swing as it walks, a body
 // that squashes as it hops, wings that flap, a tail that wags, a head that nods. Its behaviour: wandering,
 // going for food, playing when touched, a new drawing's entrance, and leaving.
@@ -406,7 +406,7 @@ export class Critter {
 		else if (this.way === 'float') this.float(dt, field);
 		else if (this.way === 'hop') this.hopAbout(dt, field);
 		else this.walk(dt, field);
-		this.animate(dt, field);
+		this.animate(dt);
 		this.sync();
 	}
 
@@ -675,7 +675,7 @@ export class Critter {
 		if (this.way === 'float') this.position.y = clamp(this.position.y, SPACE[0], SPACE[1]);
 	}
 
-	private animate(dt: number, field: Field) {
+	private animate(dt: number) {
 		const u = this.material.uniforms;
 		const motion = this.species.motion;
 		const moving = this.mode === 'enter' ? 0.5 : clamp(this.velocity.length() / this.cruise, 0, 2);
@@ -759,7 +759,6 @@ export class Critter {
 		}
 		this.group.rotation.set(0, this.yaw + extraYaw, this.roll + this.spin + extraRoll);
 		this.bounce = bounce;
-		void field;
 	}
 
 	private bounce = 0;

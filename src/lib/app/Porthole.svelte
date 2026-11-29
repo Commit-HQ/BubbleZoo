@@ -23,6 +23,7 @@
 		t,
 		sounds,
 		camera,
+		alive,
 		notice,
 		onscanned,
 		oncameras
@@ -31,7 +32,9 @@
 		sounds: boolean;
 		/** The camera chosen in the settings, or null for the default one. */
 		camera: string | null;
-		/** PROTOTYPE: something the page says in place of the hint for a while. */
+		/** What it says once a creature is in: the world's word, such as "It swims!" in the sea. */
+		alive: string;
+		/** Something the page says in place of the hint for a while. */
 		notice?: string;
 		/** A sheet was caught: its drawing, and the middle of the window, where the creature flies out from. */
 		onscanned: (scanned: Scanned, at: { x: number; y: number }) => void;
@@ -132,7 +135,7 @@
 				: scan.kind === 'capturing'
 					? t.snap
 					: scan.kind === 'done' || scan.kind === 'remove'
-						? t.swims
+						? alive
 						: t.show
 	);
 

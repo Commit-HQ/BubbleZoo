@@ -1,4 +1,4 @@
-// PROTOTYPE (branch prototip/svjetovi). The dinosaurs, in units of the 1000 × 560 drawing area: their
+// The dinosaurs, in units of the 1000 × 560 drawing area: their
 // drawings for the sheets and bodies, how each moves, and what it does when touched. Numbers 30 to 35.
 
 import { blob, circle, line, mirror, pathOf, poly, spline, tube, type Pt } from '#lib/paper/art.ts';

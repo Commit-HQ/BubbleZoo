@@ -38,11 +38,21 @@ Why BubbleZoo behaves the way it does. Each entry is a decision the code alone d
 - **Each kind moves its own way**: a fish wiggles and schools, a dolphin glides and flips, an octopus and a jellyfish pulse, a turtle paddles slowly, a seahorse bobs. Side-drawn creatures swim side-on, so the children always see the side they coloured; front-drawn ones always face them.
 - **A sea that keeps up with the board.** The renderer lowers its resolution when frames are slow and raises it when they're quick, and never draws more than 2560 pixels across, which no one can tell from a 4K board's full resolution at a classroom's distance.
 
+## Worlds
+
+- **Six worlds, one at a time.** The sea came first; winter, Kopački rit (the wetland in Baranja, near Osijek), space, the forest, and dinosaurs followed as prototypes, and all six were kept. A board shows one world, which a grown-up chooses, so a dinosaur never wades into the sea and a fish never swims in the snow, and each world can have the scene its creatures belong in.
+- **A sheet from another world isn't added.** Its creature would make no sense there; the porthole says which world it lives in instead, so a grown-up can switch.
+- **Changing the world lets the creatures go**, as closing the page does, since nothing is kept.
+- **Each world says its own word** for a creature come alive, on its sheets and in the porthole: the sea's creatures swim, space's fly, and the others come alive.
+- **Each world feeds its creatures something of its own**: carrots in the snow, crumbs at the pond, acorns and berries in the forest, leaves for the dinosaurs, and little stars in space, which the creatures float to.
+- **A world is data** ([ADR 0003](adr/0003-worlds-are-data.md)): its drawings, how they move, its scene, and its touch, which one engine draws. A new world needs drawings and a description, not code.
+- **Six creatures a world**, each moving differently, so children can tell them apart on the screen; Kopački rit has five, since a carp sat upright on the water like a duck. Its number, 17, is free for a sixth.
+
 ## Privacy
 
-- **Nothing is kept.** A drawing lives only in the open sea's memory: it isn't saved on the device, sent anywhere, or read, and closing the page empties the sea. That keeps BubbleZoo as simple to trust as it is to use, and it's the first thing to weigh again if teachers want the sea to last from one day to the next.
+- **Nothing is kept.** A drawing lives only in the open page's memory: it isn't saved on the device, sent anywhere, or read, and closing the page empties the screen. That keeps BubbleZoo as simple to trust as it is to use, and it's the first thing to weigh again if teachers want a world to last from one day to the next.
 - **The camera's picture is looked at, not recorded.** A few times a second a small copy of it is searched for markers, in a worker, on the device. Only a caught sheet's drawing and name are kept, in the page, as the creature.
-- **Settings stay on the device**: whether there are sounds, and which camera. There's no account to keep them in.
+- **Settings stay on the device**: the world, whether there are sounds, and which camera. There's no account to keep them in.
 
 ## For grown-ups
 
@@ -53,7 +63,8 @@ Why BubbleZoo behaves the way it does. Each entry is a decision the code alone d
 
 ## Not yet
 
-- **The sea doesn't last.** Closing the page or turning the board off empties it, and the next day starts with the sample creatures. Keeping it on the device, for a day or a week, is a choice to make with teachers.
-- **One world.** The sea is the first; a forest or a farm would bring its own creatures, with new species numbers, and its own scene.
+- **A world doesn't last.** Closing the page or turning the board off empties it, and the next day starts with the sample creatures. Keeping it on the device, for a day or a week, is a choice to make with teachers.
+- **No events yet.** A volcano that erupts, a snowstorm, a shooting star, a frog chorus at dusk: things that happen to a whole world, now and then or when children make them, are for the next versions.
+- **The land worlds move more simply than the sea**, whose engine was made for water alone, and have no sounds of their own beyond a growl and a boing.
 - **No video to take home.** A family can't yet get a clip of their child's creature swimming.
 - **Tried on computers, not yet on boards.** It has run with a fake camera in Chrome; a real smart board, its camera, and real children's sheets come next.

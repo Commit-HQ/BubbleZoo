@@ -6,17 +6,18 @@
 	import { locales, messages, type Locale } from '#lib/i18n/index.ts';
 	import type { Camera } from '#lib/media/camera.ts';
 	import { localizedPath, sheetsPath } from '#lib/paths.ts';
-	import { isWorld, worlds } from '#lib/worlds/index.ts';
 	import Choice from './Choice.svelte';
 	import Gate from './Gate.svelte';
 	import type { Settings } from './settings.ts';
 	import Switch from './Switch.svelte';
+	import WorldChoice from './WorldChoice.svelte';
 	import { inkButton, modal, softButton } from './ui.ts';
 
 	// The settings, for grown-ups: the dialog first asks a sum (Gate.svelte), so a child at the board doesn't get
 	// in. Every change counts at once, and the page keeps it on the device. The language is here too: choosing one
-	// goes to the sea in that language, with the settings still open, and the sea keeps swimming. Printing the
-	// sheets opens a new tab, so the sea isn't left, which would let its creatures go.
+	// goes to the same screen in that language, with the settings still open, and the creatures stay. So does the
+	// world on the screen, which lets its creatures go when it changes. Printing the sheets opens a new tab, so
+	// the screen isn't left.
 	let {
 		locale,
 		settings,
@@ -104,23 +105,13 @@
 				value={locale}
 				onchange={speak}
 			/>
-			<!-- PROTOTYPE: the world on the screen. -->
-			<label class="grid gap-2">
-				<span class="font-display text-xl font-semibold">{t.settings.world.title}</span>
-				<select
-					class="min-h-12 rounded-2xl bg-ink/5 px-3 font-semibold ring-1 ring-ink/15 focus-visible:ring-2 focus-visible:ring-accent"
-					value={settings.world}
-					onchange={(event) => {
-						const world = event.currentTarget.value;
-						if (isWorld(world)) onchange({ ...settings, world });
-					}}
-				>
-					{#each worlds as world (world.id)}
-						<option value={world.id}>{world.emoji} {world.copy[locale].name}</option>
-					{/each}
-				</select>
-				<span class="text-sm text-muted">{t.settings.world.hint}</span>
-			</label>
+			<WorldChoice
+				{locale}
+				legend={t.settings.world.title}
+				hint={t.settings.world.hint}
+				value={settings.world}
+				onchange={(world) => onchange({ ...settings, world })}
+			/>
 			<Switch
 				title={t.settings.sounds.title}
 				hint={t.settings.sounds.hint}

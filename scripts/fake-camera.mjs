@@ -12,7 +12,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { messages } from '../src/lib/i18n/index.ts';
 import { pageSvg } from '../src/lib/paper/sheet.ts';
-import { speciesById, speciesName } from '../src/lib/worlds/index.ts';
+import { speciesById, worldOf } from '../src/lib/worlds/index.ts';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const out = join(root, 'fake-camera');
@@ -81,9 +81,9 @@ for (const id of chosen.length ? chosen : ['fish', 'octopus']) {
 	if (!species)
 		throw new Error(`No species "${id}". There are: ${[...speciesById.keys()].join(', ')}.`);
 	const words = {
-		title: speciesName(language === 'en' ? 'en' : 'hr', id),
+		title: t.worlds[worldOf(id).id].species[id],
 		name: t.app.sheets.name,
-		steps: t.app.sheets.steps,
+		steps: [...t.app.sheets.steps, t.worlds[worldOf(id).id].alive],
 		footer: 'BubbleZoo'
 	};
 	const svg = join(out, `${id}.svg`);

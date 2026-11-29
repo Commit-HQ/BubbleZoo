@@ -560,14 +560,14 @@ const turtle: Species = {
 // Seahorse: upright and facing right, with a crown, a ringed belly, a fin on its back and a curled tail.
 const seahorseTail: Pt[] = [
 	[560, 430],
-	[556, 484],
-	[576, 522],
-	[614, 540],
-	[656, 532],
-	[676, 504],
-	[664, 480],
-	[638, 478],
-	[628, 496]
+	[556, 478],
+	[576, 514],
+	[614, 532],
+	[656, 524],
+	[676, 496],
+	[664, 472],
+	[638, 470],
+	[628, 488]
 ];
 
 const seahorse: Species = {

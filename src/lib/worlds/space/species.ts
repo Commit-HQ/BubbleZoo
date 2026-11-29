@@ -1,4 +1,4 @@
-// PROTOTYPE (branch prototip/svjetovi). Space's creatures, in units of the 1000 × 560 drawing area: their
+// Space's creatures, in units of the 1000 × 560 drawing area: their
 // drawings for the sheets and bodies, how each floats, and what it does when touched. Numbers 18 to 23.
 
 import { blob, circle, line, mirror, poly, spline, tube, type Pt } from '#lib/paper/art.ts';

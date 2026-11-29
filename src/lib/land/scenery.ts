@@ -1,4 +1,4 @@
-// PROTOTYPE (branch prototip/svjetovi). A land world's scenery, built from its plain description
+// A land world's scenery, built from its plain description
 // (SceneConfig): the sky, rows of hills, the ground, a strip of water, and props scattered around where the
 // creatures play, all simple low-poly shapes that a smart board draws easily. The props are placed with a
 // seeded random, so a world looks the same each time it opens.
@@ -411,27 +411,6 @@ function planet(colours: string[], ring: string | undefined, random: () => numbe
 	return group;
 }
 
-function snowman(colour: string) {
-	const group = new THREE.Group();
-	const snow = lambert(colour);
-	[0.55, 0.4, 0.28].forEach((r, i) => {
-		const ball = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), snow);
-		ball.position.y = [0.5, 1.25, 1.83][i];
-		group.add(ball);
-	});
-	const nose = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.3, 6), lambert('#ff8a3d'));
-	nose.position.set(0, 1.83, 0.38);
-	nose.rotation.x = Math.PI / 2;
-	group.add(nose);
-	const coal = lambert('#222222');
-	for (const x of [-0.1, 0.1]) {
-		const eye = new THREE.Mesh(new THREE.SphereGeometry(0.04, 6, 4), coal);
-		eye.position.set(x, 1.92, 0.25);
-		group.add(eye);
-	}
-	return group;
-}
-
 function igloo(colour: string) {
 	const group = new THREE.Group();
 	const ice = lambert(colour);
@@ -480,8 +459,6 @@ function build(prop: Prop, random: () => number): THREE.Object3D {
 			return volcano(prop.colour, prop.glow);
 		case 'planet':
 			return planet(prop.colours, prop.ring, random);
-		case 'snowman':
-			return snowman(prop.colour);
 		case 'igloo':
 			return igloo(prop.colour);
 	}

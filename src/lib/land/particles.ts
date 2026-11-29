@@ -1,4 +1,4 @@
-// PROTOTYPE (branch prototip/svjetovi). Small things in a land world, all in one draw call: falling snow and
+// Small things in a land world, all in one draw call: falling snow and
 // leaves, fireflies, twinkling stars, dust and embers in the air, and what a touch makes: sparkles, hearts, a
 // puff, a ring on water, and the food. Each particle is a point, and the shader draws its shape.
 
