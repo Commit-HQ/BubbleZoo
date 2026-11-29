@@ -24,6 +24,7 @@ uniform vec3 uWing;
 uniform vec4 uTail;
 uniform float uWag;
 uniform float uWagAmp;
+uniform float uStretch;
 uniform vec4 uHead;
 uniform float uNod;
 uniform vec2 uTuck;
@@ -69,6 +70,11 @@ vec3 deform(vec3 p) {
 		// Legs below the leg line stay out of it.
 		if (uLegs > -9.0) k *= smoothstep(uLegs - 0.03, uLegs + 0.03, p.y);
 		p = rotateZ(p, uTail.xy, sin(uWag) * 0.35 * uWagAmp * k * k);
+		// A rocket's flame roars out longer, and fuller towards its tip.
+		if (uStretch > 0.0) {
+			p.x += uTail.z * max(0.0, (o.x - uTail.x) * uTail.z) * uStretch;
+			p.y = uTail.y + (p.y - uTail.y) * (1.0 + uStretch * 0.35 * k);
+		}
 	}
 	// A head: beyond the neck, towards the head, it nods.
 	if (uHead.w > 0.0) {
@@ -166,6 +172,10 @@ export interface Field {
 	eat(food: Food, critter: Critter): void;
 	/** A creature was touched and plays: the world shows it (a burst, a sound). */
 	played(critter: Critter, reaction: Reaction): void;
+	/** What the world bursts with where something happens: snow, leaves, sparkles, a ring on the water, or dust. */
+	burst(at: THREE.Vector3, count: number): void;
+	/** Shakes the world a little, as a roar does, for about as many seconds as `amount`. */
+	tremble(amount: number): void;
 }
 
 /** The depths creatures keep to, from the back to the front. */
@@ -183,11 +193,37 @@ const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
 
-/** What a touch set going: for a loop-the-loop, `from` is where it began, and `up` whether it loops up or down. */
-type Action = { kind: Reaction; time: number; length: number; from: THREE.Vector3; up?: number };
+/**
+ * What a touch set going. For a play that moves the creature, `from` is where it began and `ahead` the way it
+ * goes on the screen (1 to the right); a loop-the-loop goes `up` (or down, -1) round a loop of radius `r`;
+ * `puff` counts towards the next puff of dust, snow or fire.
+ */
+type Action = {
+	kind: Reaction;
+	time: number;
+	length: number;
+	from: THREE.Vector3;
+	ahead?: number;
+	up?: number;
+	r?: number;
+	puff?: number;
+};
 
 /** The part of a mosquito's buzz spent looping the loop; it hovers and blows its kiss after. */
 const LOOPING = 0.7;
+/** A rocket's launch: its engine roars until IGNITION, and it flies its loop until LANDED (seconds). */
+const IGNITION = 0.6;
+const LANDED = 2.4;
+/** A fox's pounce: crouched until LEAP, in the air until DIVE, nose in the ground until UP (seconds). */
+const LEAP = 0.55;
+const DIVE = 1.15;
+const UP = 1.95;
+/** A triceratops' charge: pawing the ground until CHARGE, running until SKID (seconds). */
+const CHARGE = 0.8;
+const SKID = 2.2;
+/** A penguin's slide: tipped over by SLIDE, sliding until STAND (seconds). */
+const SLIDE = 0.35;
+const STAND = 2.0;
 
 let serial = 0;
 
@@ -240,6 +276,7 @@ export function critterMaterial(species: LandSpecies, shape: Shape, map: THREE.T
 			uTail: { value: tail },
 			uWag: { value: 0 },
 			uWagAmp: { value: motion.wag ?? 1 },
+			uStretch: { value: 0 },
 			uHead: { value: head },
 			uNod: { value: 0 },
 			uTuck: { value: new THREE.Vector2() },
@@ -439,13 +476,39 @@ export class Critter {
 			hide: 3.4,
 			glow: 2.4,
 			roar: 1.6,
-			buzz: 2.6
+			buzz: 2.6,
+			launch: 3.0,
+			slide: 2.6,
+			pounce: 2.8,
+			charge: 3.0
 		}[reaction];
-		this.action = { kind: reaction, time: 0, length, from: at.clone() };
-		if (reaction === 'buzz') {
-			// The loops start where it is, and go down instead of up when there's no room above it.
-			this.action.from.copy(this.position);
-			this.action.up = this.position.y + 2 * this.loopRadius() > AIR[1] ? -1 : 1;
+		const action: Action = { kind: reaction, time: 0, length, from: at.clone() };
+		this.action = action;
+		if (reaction === 'buzz' || reaction === 'launch') {
+			// The loops start where it is, the way it faces, and go down instead of up when there's no room above.
+			action.from.copy(this.position);
+			action.ahead = this.nose();
+			const band = this.way === 'fly' ? AIR : SPACE;
+			const above = band[1] - this.position.y;
+			const below = this.position.y - band[0];
+			if (reaction === 'buzz') {
+				action.r = 0.45 + this.scale * 0.25;
+				action.up = 2 * action.r > above ? -1 : 1;
+			} else {
+				action.up = above >= below ? 1 : -1;
+				action.r = clamp(Math.max(above, below) / 2 - 0.2, 0.9, 2.4);
+			}
+		}
+		if (reaction === 'slide' || reaction === 'pounce' || reaction === 'charge') {
+			// A slide goes away from the finger, a pounce and a charge the way it faces, and all of them towards the
+			// middle when it's near a side.
+			action.from.copy(this.position);
+			action.ahead =
+				reaction === 'slide'
+					? Math.sign(this.position.x - at.x) || (Math.random() < 0.5 ? -1 : 1)
+					: this.nose();
+			if (Math.abs(this.position.x) > field.halfWidth(this.position.z) * 0.5)
+				action.ahead = -Math.sign(this.position.x);
 		}
 		if (reaction === 'dash') {
 			const away = tmp.copy(this.position).sub(at).setY(0);
@@ -476,6 +539,7 @@ export class Critter {
 			if (this.action.time >= this.action.length) this.action = undefined;
 		}
 		if (this.mode === 'enter') this.updateEnter(dt, field);
+		else if (this.perform(dt, field)) this.keepIn(field);
 		else if (this.way === 'fly') this.fly(dt, field);
 		else if (this.way === 'float') this.float(dt, field);
 		else if (this.way === 'hop') this.hopAbout(dt, field);
@@ -725,26 +789,6 @@ export class Critter {
 	}
 
 	private fly(dt: number, field: Field) {
-		const action = this.action;
-		if (action?.kind === 'buzz') {
-			const end = action.length * LOOPING;
-			if (action.time < end) return this.loopTheLoop(dt, action, end);
-			// Back where it began, it blows a kiss: a big heart from its nose, floating up, and little ones around it.
-			if (action.time - dt < end) {
-				const nose = this.mouthWorld(tmp2);
-				field.particles.add(Kind.Heart, nose, '#ff5fa8', {
-					velocity: tmp.set(0, 0.9, 0.2),
-					size: 1.1,
-					grow: 0.5,
-					life: 1.8,
-					drag: 0.6
-				});
-				field.particles.burst(Kind.Heart, nose, ['#ff6fb1', '#ff8fa3'], 5, {
-					size: 0.45,
-					speed: 1.2
-				});
-			}
-		}
 		this.targetTime -= dt;
 		if (this.targetTime <= 0 || this.position.distanceTo(this.target) < 0.8) this.pickTarget(field);
 		const food = this.mode === 'live' ? this.nearestFood(field, 5) : undefined;
@@ -771,26 +815,62 @@ export class Critter {
 			this.dead = true;
 	}
 
-	/** How big a mosquito's loops are, for its size. */
-	private loopRadius() {
-		return 0.45 + this.scale * 0.25;
+	/** The way its nose points on the screen: 1 to the right, -1 to the left. */
+	private nose() {
+		return this.facing * Math.cos(this.yaw) >= 0 ? 1 : -1;
+	}
+
+	/** Turns round, a side view, to face `ahead` on the screen, at `rate` radians a second. */
+	private turnTo(dt: number, ahead: number, rate: number) {
+		if (!this.side) return;
+		const goal = ahead * this.facing > 0 ? 0 : Math.PI;
+		this.yaw += clamp(wrap(goal - this.yaw), -dt * rate, dt * rate);
 	}
 
 	/**
-	 * Twice round a loop in the air, nose first, like a little plane, and back to where it began. The body turns
-	 * with the loop, in `animate`; the wings blur as it goes.
+	 * A touch's play that moves the creature itself, frame by frame: true while it does, so its usual way of
+	 * getting around waits.
 	 */
-	private loopTheLoop(dt: number, action: Action, end: number) {
-		const turn = ease(action.time / end) * Math.PI * 4;
-		// Touched while turning round, it finishes the turn to the side it was nearest, as it loops.
-		const goal = Math.cos(this.yaw) >= 0 ? 0 : Math.PI;
-		this.yaw += clamp(wrap(goal - this.yaw), -dt * 8, dt * 8);
-		const ahead = this.facing * Math.cos(goal) >= 0 ? 1 : -1;
+	private perform(dt: number, field: Field) {
+		const action = this.action;
+		if (!action || this.mode !== 'live') return false;
+		const t = action.time;
+		switch (action.kind) {
+			case 'buzz': {
+				const end = action.length * LOOPING;
+				if (t < end) {
+					// Touched while turning round, it finishes the turn as it loops.
+					this.turnTo(dt, action.ahead ?? 1, 8);
+					this.loopTheLoop(action, ease(t / end) * 2, 0.03);
+					return true;
+				}
+				if (t - dt < end) this.kiss(field);
+				return false;
+			}
+			case 'launch':
+				return this.launch(dt, action, field);
+			case 'slide':
+				return this.slide(dt, action, field);
+			case 'pounce':
+				return this.pounce(dt, action, field);
+			case 'charge':
+				return this.charge(dt, action, field);
+			default:
+				return false;
+		}
+	}
+
+	/**
+	 * Round a loop in the air, `loops` times so far, nose first, like a little plane, and back to where it began.
+	 * The body turns with the loop, in `animate`.
+	 */
+	private loopTheLoop(action: Action, loops: number, jitter = 0) {
+		const turn = loops * Math.PI * 2;
 		const up = action.up ?? 1;
-		const r = this.loopRadius();
+		const r = action.r ?? 1;
 		this.position.set(
-			action.from.x + ahead * r * Math.sin(turn),
-			action.from.y + up * r * (1 - Math.cos(turn)) + Math.sin(this.age * 37) * 0.03,
+			action.from.x + (action.ahead ?? 1) * r * Math.sin(turn),
+			action.from.y + up * r * (1 - Math.cos(turn)) + Math.sin(this.age * 37) * jitter,
 			action.from.z
 		);
 		this.velocity.set(0, 0, 0);
@@ -798,6 +878,220 @@ export class Critter {
 	}
 
 	private looped = 0;
+
+	/** A mosquito's kiss, back where its loops began: a big heart from its nose, floating up, and little ones. */
+	private kiss(field: Field) {
+		const nose = this.mouthWorld(tmp2);
+		field.particles.add(Kind.Heart, nose, '#ff5fa8', {
+			velocity: tmp.set(0, 0.9, 0.2),
+			size: 1.1,
+			grow: 0.5,
+			life: 1.8,
+			drag: 0.6
+		});
+		field.particles.burst(Kind.Heart, nose, ['#ff6fb1', '#ff8fa3'], 5, { size: 0.45, speed: 1.2 });
+	}
+
+	/** Counts towards the next puff at `rate` a second, and says how many are due now. */
+	private puffs(action: Action, dt: number, rate: number) {
+		action.puff = (action.puff ?? 0) + rate * dt;
+		const due = Math.floor(action.puff);
+		action.puff -= due;
+		return due;
+	}
+
+	/**
+	 * A rocket's launch: its engine roars and shakes it where it is, then it blasts off round a big loop with fire
+	 * and smoke behind it, and coasts on.
+	 */
+	private launch(dt: number, action: Action, field: Field) {
+		const t = action.time;
+		if (t >= LANDED) {
+			if (t - dt < LANDED) this.velocity.set((action.ahead ?? 1) * this.cruise, 0, 0);
+			return false;
+		}
+		this.turnTo(dt, action.ahead ?? 1, 8);
+		if (t < IGNITION) {
+			this.position
+				.copy(action.from)
+				.add(tmp.set((Math.random() - 0.5) * 0.1, (Math.random() - 0.5) * 0.1, 0));
+			this.velocity.set(0, 0, 0);
+			this.looped = 0;
+		} else this.loopTheLoop(action, ease((t - IGNITION) / (LANDED - IGNITION)));
+		// Fire from the flame's tip, backwards, and smoke that stays behind.
+		const tail = this.material.uniforms.uTail.value as THREE.Vector4;
+		if (tail.w > 0) {
+			const stretch = this.material.uniforms.uStretch.value as number;
+			const tip = this.group.localToWorld(
+				tmp.set(tail.x + tail.z * tail.w * (1 + stretch) * 0.85, tail.y, 0)
+			);
+			const back = tmp2.copy(tip).sub(this.group.position).normalize();
+			for (let i = this.puffs(action, dt, t < IGNITION ? 70 : 140); i > 0; i--) {
+				// Mostly flame, soft and shrinking as it cools; now and then a spark, or smoke that stays behind.
+				const roll = Math.random();
+				const kind = roll < 0.7 ? 'flame' : roll < 0.85 ? 'spark' : 'smoke';
+				const spread = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, 0);
+				const velocity = back
+					.clone()
+					.multiplyScalar({ flame: 3, spark: 4, smoke: 0.7 }[kind] + Math.random() * 1.5)
+					.addScaledVector(spread, kind === 'spark' ? 2.5 : 0.8);
+				if (kind === 'flame')
+					field.particles.add(
+						Kind.Puff,
+						tip,
+						['#fff3b0', '#ffd23f', '#ff9a1f', '#ff5a1f'][Math.floor(Math.random() * 4)],
+						{
+							velocity,
+							size: 0.55 + Math.random() * 0.45,
+							grow: -0.75,
+							life: 0.3 + Math.random() * 0.2,
+							drag: 1.2
+						}
+					);
+				else if (kind === 'spark')
+					field.particles.add(Kind.Ember, tip, '#ffe27a', {
+						velocity,
+						size: 0.25,
+						life: 0.6,
+						drag: 1.2
+					});
+				else
+					field.particles.add(Kind.Puff, tip, '#d8d2ec', {
+						velocity,
+						size: 0.5,
+						grow: 1.6,
+						life: 1.1,
+						drag: 1.6
+					});
+			}
+		}
+		return true;
+	}
+
+	/** A penguin's belly slide: it tips over head first, slides across the snow, and gets up again. */
+	private slide(dt: number, action: Action, field: Field) {
+		const t = action.time;
+		const ahead = action.ahead ?? 1;
+		this.velocity.set(0, 0, 0);
+		this.position.y = this.floorY(field);
+		if (t > SLIDE && t < STAND) {
+			const k = (t - SLIDE) / (STAND - SLIDE);
+			const speed = 7 * (1 - k) * (1 - k);
+			this.position.x += ahead * speed * dt;
+			// Snow sprays up behind it.
+			for (let i = this.puffs(action, dt, speed * 7); i > 0; i--) {
+				const at = tmp.set(
+					this.position.x - ahead * this.height * this.scale * 0.45,
+					(field.ground ?? this.position.y) + 0.1,
+					this.position.z
+				);
+				field.particles.add(Kind.Puff, at, '#ffffff', {
+					velocity: tmp2.set(
+						-ahead * (0.4 + Math.random()),
+						0.8 + Math.random(),
+						(Math.random() - 0.5) * 0.6
+					),
+					size: 0.3 + Math.random() * 0.2,
+					grow: 0.8,
+					life: 0.7,
+					gravity: 1.4,
+					drag: 1.5
+				});
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * A fox's pounce: it crouches with its eyes on the ground, leaps high, dives nose first into the ground, wags
+	 * its tail there, and pops out again.
+	 */
+	private pounce(dt: number, action: Action, field: Field) {
+		const t = action.time;
+		const ahead = action.ahead ?? 1;
+		this.velocity.set(0, 0, 0);
+		const floor = this.floorY(field);
+		if (t < LEAP) {
+			this.turnTo(dt, ahead, 8);
+			this.position.y = floor;
+			return true;
+		}
+		const from = action.from.x;
+		const half = field.halfWidth(this.position.z) - this.scale * 0.4;
+		const to = clamp(from + ahead * (1.6 + this.scale * 0.5), -half, half);
+		if (t < DIVE) {
+			const k = (t - LEAP) / (DIVE - LEAP);
+			this.position.x = from + (to - from) * k;
+			this.position.y = floor + Math.sin(k * Math.PI) * (1.4 + this.scale * 0.3);
+			return true;
+		}
+		this.position.x = to;
+		// Nose in the ground, a little deeper as it digs, and out again.
+		const sink = t < UP ? Math.min(1, (t - DIVE) / 0.2) : 1 - ease(Math.min(1, (t - UP) / 0.35));
+		this.position.y = floor - sink * this.tall * 0.12;
+		if (t - dt < DIVE) {
+			field.burst(
+				tmp.set(to + ahead * this.width * this.scale * 0.6, field.ground ?? floor, this.position.z),
+				16
+			);
+		}
+		return true;
+	}
+
+	/** A triceratops' charge: it paws the ground and snorts, charges head down, and skids to a stop. */
+	private charge(dt: number, action: Action, field: Field) {
+		const t = action.time;
+		const ahead = action.ahead ?? 1;
+		this.position.y = this.floorY(field);
+		let speed = 0;
+		if (t < CHARGE) {
+			this.turnTo(dt, ahead, 6);
+			this.stepClock += dt * Math.PI * 2 * 2.4;
+		} else {
+			speed =
+				this.cruise *
+				7 *
+				(t < SKID ? Math.min(1, (t - CHARGE) / 0.3) : Math.max(0, 1 - (t - SKID) / 0.45));
+			this.position.x += ahead * speed * dt;
+			const half = field.halfWidth(this.position.z) - this.scale * 0.4;
+			// At the side of the world it stops short.
+			if (Math.abs(this.position.x) > half && t < SKID) action.time = SKID;
+			this.stepClock +=
+				dt * this.species.motion.rate * Math.PI * 2 * (1 + speed / this.cruise) * 0.6;
+			if (t < SKID) field.tremble(0.2);
+			if (t >= SKID && t - dt < SKID)
+				field.burst(
+					tmp.set(
+						this.position.x + ahead * this.width * this.scale * 0.5,
+						field.ground ?? 0,
+						this.position.z
+					),
+					14
+				);
+		}
+		this.velocity.set(ahead * speed, 0, 0);
+		// Dust from its feet: a little as it paws, a lot as it runs.
+		for (let i = this.puffs(action, dt, t < CHARGE ? 8 : speed * 5); i > 0; i--) {
+			const at = tmp.set(
+				this.position.x - ahead * this.width * this.scale * (0.3 + Math.random() * 0.5),
+				(field.ground ?? this.position.y) + 0.1,
+				this.position.z + (Math.random() - 0.5) * 0.4
+			);
+			field.particles.add(Kind.Puff, at, Math.random() < 0.5 ? '#c8a879' : '#a88a5f', {
+				velocity: tmp2.set(
+					-ahead * (0.3 + Math.random() * 0.8),
+					0.5 + Math.random() * 0.8,
+					(Math.random() - 0.5) * 0.4
+				),
+				size: 0.4 + Math.random() * 0.3,
+				grow: 1.2,
+				life: 0.9,
+				gravity: 0.3,
+				drag: 1.4
+			});
+		}
+		return true;
+	}
 
 	private float(dt: number, field: Field) {
 		this.targetTime -= dt;
@@ -857,6 +1151,8 @@ export class Critter {
 			this.way === 'walk' || this.way === 'paddle' ? 0.06 * clamp(moving, 0, 1.2) : 0;
 		// A mosquito's wings blur as it buzzes about.
 		const buzzing = this.action?.kind === 'buzz' ? 2.2 : 1;
+		u.uWagAmp.value = motion.wag ?? 1;
+		u.uStretch.value = 0;
 		this.flapClock += dt * motion.rate * Math.PI * 2 * (this.way === 'fly' ? 1 : 0.3) * buzzing;
 		u.uFlap.value =
 			this.way === 'fly' || motion.wings || motion.wing
@@ -946,6 +1242,72 @@ export class Critter {
 				case 'buzz':
 					if (k < LOOPING) extraRoll = this.looped;
 					break;
+				case 'launch': {
+					// The flame grows as the engine roars, flickers long as it flies, and dies down as it coasts.
+					const t = this.action.time;
+					const flame =
+						t < IGNITION
+							? 0.35 * ease(t / IGNITION)
+							: t < LANDED
+								? 0.9
+								: 0.9 * (1 - ease((t - LANDED) / (this.action.length - LANDED)));
+					u.uStretch.value = flame * (1 + Math.sin(this.age * 47) * 0.12);
+					u.uWag.value = this.age * 20;
+					if (t < LANDED) extraRoll = this.looped;
+					break;
+				}
+				case 'slide': {
+					// Tipped over head first, flippers flapping, then up again with a hop. Lying down, it rests on its side.
+					const t = this.action.time;
+					const ahead = this.action.ahead ?? 1;
+					const lie =
+						t < SLIDE ? ease(t / SLIDE) : t < STAND ? 1 : 1 - ease(Math.min(1, (t - STAND) / 0.45));
+					extraRoll = (-ahead * lie * Math.PI) / 2;
+					bounce =
+						lie * (this.width * this.scale - this.standing()) +
+						Math.sin(Math.min(1, t / SLIDE) * Math.PI) * 0.35 +
+						(t > STAND ? Math.sin(Math.min(1, (t - STAND) / 0.45) * Math.PI) * 0.5 : 0);
+					if (lie > 0.5) u.uFlap.value = Math.sin(this.age * 16) * 0.45;
+					break;
+				}
+				case 'pounce': {
+					// Crouched and wiggling, nose up as it leaps and down as it dives, in the ground with its tail
+					// wagging, and up again, shaking its head.
+					const t = this.action.time;
+					const pitch =
+						t < LEAP
+							? 0
+							: t < DIVE
+								? 0.35 - 1.65 * ease((t - LEAP) / (DIVE - LEAP))
+								: t < UP
+									? -1.3
+									: -1.3 * (1 - ease(Math.min(1, (t - UP) / 0.35)));
+					extraRoll = this.facing * pitch;
+					if (t < LEAP) {
+						squash = 0.14 * Math.sin(Math.min(1, t / 0.15) * Math.PI * 0.5);
+						extraRoll += Math.sin(t * 40) * 0.03;
+						u.uNod.value = -0.15 * this.facing;
+					} else if (t < UP && t > DIVE) {
+						u.uWag.value = this.age * 22;
+						u.uWagAmp.value = 1.8;
+					} else if (t > UP + 0.35)
+						extraRoll +=
+							Math.sin((t - UP - 0.35) * 32) * 0.1 * Math.max(0, 1 - (t - UP - 0.35) / 0.5);
+					break;
+				}
+				case 'charge': {
+					// Head down, horns first, its legs pawing, then running; it leans back as it skids.
+					const t = this.action.time;
+					u.uNod.value = -0.22 * this.facing * Math.min(1, t / 0.3);
+					if (t < CHARGE) u.uStride.value = 0.07;
+					if (t > SKID) {
+						const s = Math.min(1, (t - SKID) / 0.45);
+						extraRoll = this.facing * 0.14 * Math.sin(s * Math.PI);
+						u.uNod.value =
+							-0.22 * this.facing * (1 - s) + Math.sin((t - SKID) * 28) * 0.1 * s * (1 - s);
+					}
+					break;
+				}
 				case 'dash':
 					break;
 			}

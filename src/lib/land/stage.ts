@@ -4,7 +4,21 @@
 // It works as the sea's Aquarium does, so the page can hold either.
 
 import * as THREE from 'three';
-import { audio, boing, buzz, growl, knock, pentatonic, pop, tone, wake } from '#lib/media/sound.ts';
+import {
+	audio,
+	boing,
+	buzz,
+	growl,
+	knock,
+	liftOff,
+	pentatonic,
+	pop,
+	pounce,
+	stampede,
+	tone,
+	wake,
+	whee
+} from '#lib/media/sound.ts';
 import { buildShape, type Shape } from '#lib/sea/mesh.ts';
 import { fakeColouring, finish, mulberry, nameSprite, toTexture } from '#lib/sea/paint.ts';
 import { goingHome, makingWay, ROOM, type Keepsake } from '#lib/worlds/room.ts';
@@ -379,13 +393,21 @@ export class Stage implements Field {
 			this.safe(growl);
 		} else if (reaction === 'jump' || reaction === 'flip' || reaction === 'roll') this.safe(boing);
 		else if (reaction === 'hide') this.safe(knock);
+		else if (reaction === 'launch') this.safe(liftOff);
+		else if (reaction === 'slide') this.safe(whee);
+		else if (reaction === 'pounce') this.safe(pounce);
+		else if (reaction === 'charge') this.safe(stampede);
 		// As long as the mosquito's loops (critter.ts: LOOPING of its 2.6 seconds).
 		else if (reaction === 'buzz') this.safe(() => buzz(1.8));
 		else if (reaction !== 'grow') this.safe(pop);
 	}
 
+	tremble(amount: number) {
+		this.shake = Math.max(this.shake, amount);
+	}
+
 	/** What bursts where something happens: snow, leaves, sparkles, a ring on the water, or dust. */
-	private burst(at: THREE.Vector3, count: number) {
+	burst(at: THREE.Vector3, count: number) {
 		const { burst } = this.world.touch;
 		const p = this.particles;
 		if (burst === 'snow')

@@ -68,7 +68,10 @@ export type Motion = {
 
 /**
  * What a creature does when a child touches it. `hide` draws its legs, head and tail in, as a turtle into its
- * shell; `buzz` loops the loop twice in the air and blows a kiss, as a mosquito.
+ * shell; `buzz` loops the loop twice in the air and blows a kiss, as a mosquito; `launch` fires up its engine
+ * and flies a big loop on its flame, as a rocket; `slide` tips over and slides on its belly, as a penguin;
+ * `pounce` leaps and dives nose first into the ground, as a fox; `charge` paws the ground and charges, head
+ * down, as a triceratops.
  */
 export type Reaction =
 	| 'jump'
@@ -81,7 +84,11 @@ export type Reaction =
 	| 'hide'
 	| 'glow'
 	| 'roar'
-	| 'buzz';
+	| 'buzz'
+	| 'launch'
+	| 'slide'
+	| 'pounce'
+	| 'charge';
 
 /** A species of a land world: its drawing, and how it moves and plays. */
 export type LandSpecies = Figure & { motion: Motion; reaction: Reaction };

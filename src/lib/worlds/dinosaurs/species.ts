@@ -340,7 +340,7 @@ const triceratops: LandSpecies = {
 		head: [700, 320],
 		facesRight: true
 	},
-	reaction: 'dash'
+	reaction: 'charge'
 };
 
 // Brachiosaurus: the biggest, walking slowly, facing right, its long neck holding a little head up high.

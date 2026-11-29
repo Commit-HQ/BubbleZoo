@@ -162,7 +162,7 @@ const rocket: LandSpecies = {
 	zone: [0.1, 0.9],
 	rig: {},
 	motion: { way: 'float', rate: 1, tail: [262, 280], facesRight: true },
-	reaction: 'dash'
+	reaction: 'launch'
 };
 
 // Astronaut: seen from the front in a chubby space suit, with a round helmet, a visor with a face behind it,

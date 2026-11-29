@@ -95,7 +95,7 @@ const penguin: LandSpecies = {
 	zone: [0, 0],
 	rig: {},
 	motion: { way: 'walk', rate: 2.4, legs: 494, wings: [362, 638] },
-	reaction: 'dash'
+	reaction: 'slide'
 };
 
 // Snowman: three snowballs, a bobble hat, a scarf, a carrot nose, and twig arms that wave as it hops.

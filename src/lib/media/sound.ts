@@ -255,3 +255,159 @@ export function buzz(length = 1.8) {
 		// Silence is fine.
 	}
 }
+
+/** Noise, looping, for as long as it's needed: the stuff of rumbles, whooshes, snorts and swishes. */
+function noiseFrom(output: AudioContext) {
+	const length = output.sampleRate;
+	const buffer = output.createBuffer(1, length, output.sampleRate);
+	const data = buffer.getChannelData(0);
+	for (let i = 0; i < length; i++) data[i] = Math.random() * 2 - 1;
+	const source = output.createBufferSource();
+	source.buffer = buffer;
+	source.loop = true;
+	return source;
+}
+
+/** A burst of filtered noise from `start` for `length` seconds, its filter's frequency moving `from` `to`. */
+function whoosh(
+	output: AudioContext,
+	start: number,
+	length: number,
+	{
+		type = 'bandpass',
+		from,
+		to,
+		q = 1,
+		gain
+	}: { type?: BiquadFilterType; from: number; to: number; q?: number; gain: number }
+) {
+	const source = noiseFrom(output);
+	const filter = output.createBiquadFilter();
+	filter.type = type;
+	filter.Q.value = q;
+	filter.frequency.setValueAtTime(from, start);
+	filter.frequency.exponentialRampToValueAtTime(to, start + length);
+	const volume = output.createGain();
+	volume.gain.setValueAtTime(0.0001, start);
+	volume.gain.exponentialRampToValueAtTime(gain, start + Math.min(0.08, length / 3));
+	volume.gain.exponentialRampToValueAtTime(0.0001, start + length);
+	source.connect(filter).connect(volume).connect(output.destination);
+	source.start(start);
+	source.stop(start + length + 0.02);
+}
+
+/** A low thump, as of a foot or a landing: a sine that falls, `when` seconds from now. */
+function thump(
+	output: AudioContext,
+	when: number,
+	{ frequency = 90, gain = 0.3, length = 0.14 } = {}
+) {
+	const start = output.currentTime + when;
+	const oscillator = output.createOscillator();
+	oscillator.frequency.setValueAtTime(frequency, start);
+	oscillator.frequency.exponentialRampToValueAtTime(frequency * 0.5, start + length);
+	const volume = output.createGain();
+	volume.gain.setValueAtTime(gain, start);
+	volume.gain.exponentialRampToValueAtTime(0.0001, start + length);
+	oscillator.connect(volume).connect(output.destination);
+	oscillator.start(start);
+	oscillator.stop(start + length + 0.02);
+}
+
+/**
+ * A rocket's lift-off, as long as its launch: the engine's rumble growing, then the roar of the flight, rising
+ * and falling as it loops, and a rising whistle as it goes.
+ */
+export function liftOff() {
+	try {
+		const output = audio();
+		const start = output.currentTime;
+		whoosh(output, start, 0.75, { type: 'lowpass', from: 160, to: 700, gain: 0.3 });
+		whoosh(output, start + 0.55, 2.1, { from: 500, to: 2600, q: 0.8, gain: 0.22 });
+		const oscillator = output.createOscillator();
+		oscillator.type = 'triangle';
+		oscillator.frequency.setValueAtTime(180, start + 0.55);
+		oscillator.frequency.exponentialRampToValueAtTime(1100, start + 1.3);
+		oscillator.frequency.exponentialRampToValueAtTime(420, start + 2.5);
+		const volume = output.createGain();
+		volume.gain.setValueAtTime(0.0001, start + 0.55);
+		volume.gain.exponentialRampToValueAtTime(0.08, start + 0.7);
+		volume.gain.exponentialRampToValueAtTime(0.0001, start + 2.6);
+		oscillator.connect(volume).connect(output.destination);
+		oscillator.start(start + 0.55);
+		oscillator.stop(start + 2.65);
+	} catch {
+		// Silence is fine.
+	}
+}
+
+/** A belly slide's whee: a slide whistle that goes up as it tips over and slowly down as it slides, and a swish. */
+export function whee() {
+	try {
+		const output = audio();
+		const start = output.currentTime;
+		const oscillator = output.createOscillator();
+		oscillator.frequency.setValueAtTime(480, start);
+		oscillator.frequency.exponentialRampToValueAtTime(1150, start + 0.35);
+		oscillator.frequency.exponentialRampToValueAtTime(430, start + 1.9);
+		const volume = output.createGain();
+		volume.gain.setValueAtTime(0.0001, start);
+		volume.gain.exponentialRampToValueAtTime(0.13, start + 0.06);
+		volume.gain.setValueAtTime(0.13, start + 1.5);
+		volume.gain.exponentialRampToValueAtTime(0.0001, start + 1.95);
+		oscillator.connect(volume).connect(output.destination);
+		oscillator.start(start);
+		oscillator.stop(start + 2);
+		whoosh(output, start + 0.35, 1.6, { type: 'highpass', from: 4000, to: 1800, gain: 0.05 });
+	} catch {
+		// Silence is fine.
+	}
+}
+
+/** A fox's pounce: a spring as it leaps, a soft thump as it lands nose first, and a pop as it comes out. */
+export function pounce() {
+	try {
+		const output = audio();
+		const start = output.currentTime;
+		const spring = output.createOscillator();
+		spring.type = 'triangle';
+		spring.frequency.setValueAtTime(260, start + 0.55);
+		spring.frequency.exponentialRampToValueAtTime(900, start + 0.85);
+		spring.frequency.exponentialRampToValueAtTime(300, start + 1.15);
+		const volume = output.createGain();
+		volume.gain.setValueAtTime(0.0001, start + 0.55);
+		volume.gain.exponentialRampToValueAtTime(0.14, start + 0.6);
+		volume.gain.exponentialRampToValueAtTime(0.0001, start + 1.15);
+		spring.connect(volume).connect(output.destination);
+		spring.start(start + 0.55);
+		spring.stop(start + 1.2);
+		thump(output, 1.15, { frequency: 140, gain: 0.32, length: 0.18 });
+		whoosh(output, start + 1.15, 0.25, { type: 'lowpass', from: 900, to: 200, gain: 0.18 });
+		const out = output.createOscillator();
+		const popped = output.createGain();
+		out.frequency.setValueAtTime(500, start + 1.95);
+		out.frequency.exponentialRampToValueAtTime(1400, start + 2.01);
+		popped.gain.setValueAtTime(0.0001, start);
+		popped.gain.setValueAtTime(0.22, start + 1.95);
+		popped.gain.exponentialRampToValueAtTime(0.0001, start + 2.04);
+		out.connect(popped).connect(output.destination);
+		out.start(start + 1.95);
+		out.stop(start + 2.06);
+	} catch {
+		// Silence is fine.
+	}
+}
+
+/** A charge: two snorts, a gallop of heavy feet, and a skid. */
+export function stampede() {
+	try {
+		const output = audio();
+		const start = output.currentTime;
+		for (const at of [0, 0.38])
+			whoosh(output, start + at, 0.22, { from: 900, to: 400, q: 1.2, gain: 0.3 });
+		for (let at = 0.8; at < 2.2; at += 0.17) thump(output, at, { frequency: 75, gain: 0.32 });
+		whoosh(output, start + 2.2, 0.45, { from: 2600, to: 700, q: 0.9, gain: 0.14 });
+	} catch {
+		// Silence is fine.
+	}
+}

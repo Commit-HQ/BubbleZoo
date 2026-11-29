@@ -349,7 +349,7 @@ const fox: LandSpecies = {
 		head: [690, 256],
 		facesRight: true
 	},
-	reaction: 'dash'
+	reaction: 'pounce'
 };
 
 // Tawny owl: flying, seen from the front, round-headed with no ear tufts, a heart-shaped face, wings raised
