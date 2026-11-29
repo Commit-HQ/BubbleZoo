@@ -4,6 +4,7 @@
 
 import * as THREE from 'three';
 import type { Shape } from './mesh.ts';
+import { nextPlay, startPlays } from '#lib/worlds/plays.ts';
 import type { Species } from './species.ts';
 import { FLOOR, SURFACE, water, waterGlsl } from './water.ts';
 
@@ -118,6 +119,14 @@ ${waterGlsl}
 uniform sampler2D uMap;
 uniform float uGlow;
 uniform float uFade;
+uniform float uHue;
+
+// Turns a colour round the colour wheel by an angle: an octopus or a jellyfish going through the rainbow.
+vec3 hueTurn(vec3 c, float angle) {
+	const vec3 k = vec3(0.57735);
+	float cosine = cos(angle);
+	return c * cosine + cross(k, c) * sin(angle) + k * dot(k, c) * (1.0 - cosine);
+}
 
 varying vec2 vUv;
 varying vec3 vNormal;
@@ -125,6 +134,7 @@ varying vec3 vWorld;
 
 void main() {
 	vec3 albedo = texture2D(uMap, vUv).rgb;
+	if (uHue != 0.0) albedo = clamp(hueTurn(albedo, uHue), 0.0, 1.0);
 	vec3 n = normalize(vNormal);
 	vec3 view = normalize(cameraPosition - vWorld);
 	if (dot(n, view) < 0.0 && !gl_FrontFacing) n = -n;
@@ -191,6 +201,7 @@ export function creatureMaterial(species: Species, shape: Shape, map: THREE.Text
 			uPhase: { value: Math.random() * 10 },
 			uGlow: { value: 0 },
 			uFade: { value: 1 },
+			uHue: { value: 0 },
 			uRigA: { value: rigA },
 			uRigB: { value: rigB }
 		}
@@ -216,6 +227,8 @@ export interface Tank {
 	bubbles(at: THREE.Vector3, count: number, spread?: number): void;
 	sparkles(at: THREE.Vector3, count: number, kind?: 'star' | 'heart'): void;
 	ink(at: THREE.Vector3): void;
+	/** A ring spreading on the water, where something breaks the surface. */
+	ring(at: THREE.Vector3): void;
 }
 
 export const DEPTH: [number, number] = [-4, 2.5];
@@ -229,7 +242,34 @@ const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
-type Action = { kind: 'flip' | 'twirl' | 'hide' | 'glow'; time: number; length: number };
+/**
+ * What a touch set going: an everyday play (`flip`, `twirl`, `hide`, `glow`), one way or the other by its `sign`,
+ * or a surprise (src/lib/worlds/plays.ts). A `loop` goes round `loops` times, `up` (or down, -1) round a circle
+ * of radius `r`, from where it began, `from`, the way it faces, `ahead`; a `leap` arcs up to the surface and down
+ * again; in a `rainbow` or a `disco` its colours go round the rainbow; a `dance` bobs and twirls to a tune.
+ */
+type Action = {
+	kind: 'flip' | 'twirl' | 'hide' | 'glow' | 'loop' | 'leap' | 'rainbow' | 'disco' | 'dance';
+	time: number;
+	length: number;
+	sign?: number;
+	from?: THREE.Vector3;
+	ahead?: number;
+	up?: number;
+	r?: number;
+	loops?: number;
+	puff?: number;
+};
+
+/** Each species' surprise, now and then instead of its everyday play. */
+const SURPRISES: Record<Species['id'], Action['kind']> = {
+	fish: 'loop',
+	dolphin: 'leap',
+	octopus: 'rainbow',
+	jellyfish: 'disco',
+	seahorse: 'dance',
+	turtle: 'loop'
+};
 
 let serial = 0;
 
@@ -250,6 +290,8 @@ export class Creature {
 	touched = -Infinity;
 	/** Seconds left until the child's name above the creature disappears. */
 	nameTime = 0;
+	/** Its touches since its last surprise, and when the next one comes (src/lib/worlds/plays.ts). */
+	private readonly plays = startPlays();
 	private yaw = 0;
 	private pitch = 0;
 	private roll = 0;
@@ -352,10 +394,17 @@ export class Creature {
 	}
 
 	/** A finger's touch: each species reacts in its own way, and the name shows if the child wrote one. */
-	react(at: THREE.Vector3, tank: Tank) {
-		if (this.mode !== 'swim') return;
-		this.nameTime = 4;
+	/**
+	 * A finger's touch: its everyday play, a little different each time, or now and then its surprise. Says which
+	 * surprise it is, if it is one, so the sea can play its sound.
+	 */
+	react(at: THREE.Vector3, tank: Tank): Action['kind'] | undefined {
+		if (this.mode !== 'swim') return undefined;
 		this.touched = tank.time;
+		if (this.action) return undefined;
+		this.nameTime = 4;
+		if (nextPlay(this.plays, 1) === 'surprise') return this.surprise(tank);
+		const sign = Math.random() < 0.5 ? -1 : 1;
 		const away = tmp.copy(this.position).sub(at).setZ(0);
 		if (away.lengthSq() < 1e-4) away.set(Math.random() - 0.5, 0.3, 0);
 		away.normalize();
@@ -365,27 +414,28 @@ export class Creature {
 					.copy(away)
 					.setY(away.y * 0.4)
 					.normalize();
-				this.fleeTime = 1.1;
+				this.fleeTime = 0.9 + Math.random() * 0.5;
 				tank.bubbles(this.position, 8, 0.3);
 				break;
 			case 'dolphin':
-				this.action = { kind: 'flip', time: 0, length: 1.6 };
+				// Forwards or backwards.
+				this.action = { kind: 'flip', time: 0, length: 1.6, sign };
 				tank.bubbles(this.position, 12, 0.6);
 				break;
 			case 'octopus':
 				tank.ink(this.position.clone());
-				this.velocity.addScaledVector(away, 2.6).y += 0.6;
+				this.velocity.addScaledVector(away, 2.2 + Math.random() * 0.8).y += 0.6;
 				this.pulseTime = 0;
 				this.pulseClock = 2.5;
 				break;
 			case 'jellyfish':
 				this.action = { kind: 'glow', time: 0, length: 2.4 };
-				this.velocity.y += 1.1;
+				this.velocity.y += 0.9 + Math.random() * 0.4;
 				this.pulseTime = 0;
 				tank.sparkles(this.position, 14);
 				break;
 			case 'seahorse':
-				this.action = { kind: 'twirl', time: 0, length: 1.3 };
+				this.action = { kind: 'twirl', time: 0, length: 1.3, sign };
 				tank.sparkles(this.position, 6, 'heart');
 				break;
 			case 'turtle':
@@ -393,7 +443,128 @@ export class Creature {
 				tank.bubbles(this.position, 10, 0.5);
 				break;
 		}
+		return undefined;
 	}
+
+	/**
+	 * Its species' surprise: the fish loops the loop twice and the turtle once, slowly, in a trail of bubbles;
+	 * the dolphin leaps up to the surface, somersaults there with a splash, and dives; the octopus goes through
+	 * the rainbow, and the jellyfish flashes through it to a tune; the seahorse dances.
+	 */
+	private surprise(tank: Tank) {
+		const kind = SURPRISES[this.species.id];
+		const turtle = this.species.id === 'turtle';
+		const action: Action = {
+			kind,
+			time: 0,
+			length: { loop: turtle ? 3.6 : 2.4, leap: 2.6, rainbow: 3.0, disco: 3.2, dance: 3.2 }[
+				kind as 'loop'
+			],
+			from: this.position.clone(),
+			ahead: Math.cos(this.yaw) >= 0 ? 1 : -1
+		};
+		if (kind === 'loop') {
+			// Up, or down where there's no room above, and smaller where there's no room either way.
+			const reach = this.scale * Math.max(this.above, this.below, this.halfLength);
+			const above = SURFACE - 0.3 - reach - this.position.y;
+			const below = this.position.y - (FLOOR + 0.15 + reach);
+			const r = 0.6 + this.scale * 0.4;
+			action.up = 2 * r <= above ? 1 : 2 * r <= below ? -1 : above >= below ? 1 : -1;
+			action.r = Math.max(0.5, Math.min(r, Math.max(above, below) / 2));
+			action.loops = turtle ? 1 : 2;
+		}
+		this.action = action;
+		this.pitch = 0;
+		this.fleeTime = 0;
+		tank.bubbles(this.position, 14, 0.6);
+		if (kind === 'rainbow' || kind === 'disco') tank.sparkles(this.position, 16);
+		return kind;
+	}
+
+	/** A surprise that moves the creature itself, frame by frame: true while it does, so its swimming waits. */
+	private perform(dt: number, tank: Tank) {
+		const action = this.action;
+		const from = action?.from;
+		if (!action || !from) return false;
+		const t = action.time;
+		const k = Math.min(1, t / action.length);
+		const ahead = action.ahead ?? 1;
+		// Side on, the way it goes.
+		if (this.side) {
+			this.yaw += clamp(wrap((ahead > 0 ? 0 : Math.PI) - this.yaw), -dt * 6, dt * 6);
+			this.yawRate = 0;
+		}
+		this.velocity.set(0, 0, 0);
+		this.speed = this.cruise * 2;
+		const now = (moment: number) => t >= moment && t - dt < moment;
+		switch (action.kind) {
+			case 'loop': {
+				const end = action.length * 0.85;
+				if (t >= end) {
+					if (now(end)) tank.sparkles(this.position, 10);
+					this.looped = 0;
+					this.speed = this.cruise;
+					return false;
+				}
+				const turn = ease(t / end) * Math.PI * 2 * (action.loops ?? 1);
+				const r = action.r ?? 1;
+				const up = action.up ?? 1;
+				this.position.set(
+					from.x + ahead * r * Math.sin(turn),
+					from.y + up * r * (1 - Math.cos(turn)),
+					from.z
+				);
+				this.looped = up * turn;
+				if (Math.random() < dt * 16) tank.bubbles(this.position, 1, 0.2);
+				return true;
+			}
+			case 'leap': {
+				const reach = this.scale * Math.max(this.above, this.halfLength * 0.6);
+				const top = SURFACE - 0.35 - reach;
+				const half = tank.halfWidth(from.z) - this.scale * 0.6;
+				const to = clamp(from.x + ahead * 6, -half, half);
+				const rise = Math.max(0, top - from.y);
+				this.position.set(
+					from.x + (to - from.x) * k,
+					from.y + rise * Math.sin(k * Math.PI),
+					from.z
+				);
+				// Its nose along the arc, and a somersault at the top, where it splashes.
+				const run = Math.max(0.5, Math.abs(to - from.x));
+				this.pitch = clamp(Math.atan((rise * Math.PI * Math.cos(k * Math.PI)) / run), -1, 1);
+				this.looped = k < 0.38 ? 0 : k < 0.62 ? ease((k - 0.38) / 0.24) * Math.PI * 2 : 0;
+				if (now(action.length * 0.5)) {
+					const splash = tmp.set(this.position.x, SURFACE - 0.15, from.z);
+					tank.ring(splash);
+					tank.bubbles(splash, 24, 1.2);
+					tank.sparkles(splash, 10);
+				}
+				if (Math.random() < dt * 12) tank.bubbles(this.position, 1, 0.2);
+				return true;
+			}
+			case 'rainbow':
+				// It stays where it is, its arms fluttering, as its colours go round.
+				this.position.copy(from);
+				if (now(0.2) || now(1.6)) tank.sparkles(this.position, 10);
+				return true;
+			case 'disco':
+				this.position.copy(from).setY(from.y + ease(k) * 0.6);
+				if (Math.floor(t / 0.4) !== Math.floor((t - dt) / 0.4)) tank.sparkles(this.position, 4);
+				return true;
+			case 'dance': {
+				const beat = Math.sin((t / 0.4) * Math.PI);
+				this.position.copy(from);
+				this.position.x += beat * 0.2;
+				this.position.y += Math.abs(beat) * 0.45;
+				if (now(action.length - 0.4)) tank.sparkles(this.position, 8, 'heart');
+				return true;
+			}
+			default:
+				return false;
+		}
+	}
+
+	private looped = 0;
 
 	/** The current from a dragging finger. */
 	nudge(force: THREE.Vector3) {
@@ -418,7 +589,9 @@ export class Creature {
 		}
 		if (this.mode === 'enter') this.updateEnter(dt, tank);
 		else {
-			if (this.side) this.steerSide(dt, tank);
+			if (this.perform(dt, tank)) {
+				// Played out.
+			} else if (this.side) this.steerSide(dt, tank);
 			else this.steerFront(dt, tank);
 			this.keepInWater();
 		}
@@ -728,16 +901,32 @@ export class Creature {
 		u.uPulse.value = p < 0.25 ? p / 0.25 : Math.max(0, 1 - (p - 0.25) / 0.8);
 		let glow = 0;
 		let hide = 0;
+		let hue = 0;
 		let extraPitch = 0;
 		let extraYaw = 0;
 		if (this.action) {
-			const k = this.action.time / this.action.length;
-			if (this.action.kind === 'flip') extraPitch = ease(k) * Math.PI * 2;
-			if (this.action.kind === 'twirl') extraYaw = ease(k) * Math.PI * 2;
-			if (this.action.kind === 'glow')
-				glow = Math.sin(Math.min(1, k * 4) * Math.PI * 0.5) * (1 - k);
-			if (this.action.kind === 'hide') hide = k < 0.15 ? k / 0.15 : k > 0.7 ? (1 - k) / 0.3 : 1;
+			const { kind, time, sign = 1 } = this.action;
+			const k = time / this.action.length;
+			if (kind === 'flip') extraPitch = ease(k) * Math.PI * 2 * sign;
+			if (kind === 'twirl') extraYaw = ease(k) * Math.PI * 2 * sign;
+			if (kind === 'glow') glow = Math.sin(Math.min(1, k * 4) * Math.PI * 0.5) * (1 - k);
+			if (kind === 'hide') hide = k < 0.15 ? k / 0.15 : k > 0.7 ? (1 - k) / 0.3 : 1;
+			if (kind === 'loop' || kind === 'leap') extraPitch = this.looped;
+			// Twice round the rainbow, softly shining, its arms fluttering.
+			if (kind === 'rainbow') {
+				hue = k * Math.PI * 4;
+				glow = 0.25 + 0.2 * Math.sin(time * 6);
+				u.uPulse.value = 0.5 + 0.5 * Math.sin(time * 7);
+			}
+			// Three times round the rainbow, flashing on every beat.
+			if (kind === 'disco') {
+				hue = k * Math.PI * 6;
+				glow = 0.3 + 0.7 * Math.abs(Math.sin((time / 0.4) * Math.PI));
+			}
+			// Twice round on the spot, in the second half of its dance.
+			if (kind === 'dance' && k > 0.5) extraYaw = ease((k - 0.5) * 2) * Math.PI * 4;
 		}
+		u.uHue.value = hue;
 		if (this.species.id === 'jellyfish')
 			glow = Math.max(glow, 0.12 + 0.08 * Math.sin(tank.time * 1.3 + this.phase));
 		u.uGlow.value = glow;

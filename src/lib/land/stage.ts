@@ -7,17 +7,24 @@ import * as THREE from 'three';
 import {
 	audio,
 	boing,
+	boings,
 	buzz,
 	growl,
+	jig,
 	knock,
 	liftOff,
+	magic,
 	pentatonic,
 	pop,
 	pounce,
+	quake,
 	stampede,
+	swoop,
 	tone,
+	twinkle,
 	wake,
-	whee
+	whee,
+	whirl
 } from '#lib/media/sound.ts';
 import { buildShape, type Shape } from '#lib/sea/mesh.ts';
 import { fakeColouring, finish, mulberry, nameSprite, toTexture } from '#lib/sea/paint.ts';
@@ -397,6 +404,13 @@ export class Stage implements Field {
 		else if (reaction === 'slide') this.safe(whee);
 		else if (reaction === 'pounce') this.safe(pounce);
 		else if (reaction === 'charge') this.safe(stampede);
+		else if (reaction === 'soar') this.safe(magic);
+		else if (reaction === 'loop') this.safe(swoop);
+		else if (reaction === 'bounce') this.safe(boings);
+		else if (reaction === 'twirl') this.safe(whirl);
+		else if (reaction === 'dance') this.safe(jig);
+		else if (reaction === 'quake') this.safe(quake);
+		else if (reaction === 'shine') this.safe(twinkle);
 		// As long as the mosquito's loops (critter.ts: LOOPING of its 2.6 seconds).
 		else if (reaction === 'buzz') this.safe(() => buzz(1.8));
 		else if (reaction !== 'grow') this.safe(pop);

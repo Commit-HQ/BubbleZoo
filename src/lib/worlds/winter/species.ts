@@ -95,7 +95,8 @@ const penguin: LandSpecies = {
 	zone: [0, 0],
 	rig: {},
 	motion: { way: 'walk', rate: 2.4, legs: 494, wings: [362, 638] },
-	reaction: 'slide'
+	reactions: ['dash', 'wiggle'],
+	surprise: 'slide'
 };
 
 // Snowman: three snowballs, a bobble hat, a scarf, a carrot nose, and twig arms that wave as it hops.
@@ -190,7 +191,8 @@ const snowman: LandSpecies = {
 	zone: [0, 0],
 	rig: {},
 	motion: { way: 'hop', rate: 1.1, wings: [410, 590] },
-	reaction: 'grow'
+	reactions: ['grow', 'wiggle'],
+	surprise: 'twirl'
 };
 
 // Polar bear: walking, facing right, with a round ear, a long snout, and four stocky legs.
@@ -285,7 +287,8 @@ const polarBear: LandSpecies = {
 		tail: [262, 262],
 		facesRight: true
 	},
-	reaction: 'roll'
+	reactions: ['roll', 'jump'],
+	surprise: 'slide'
 };
 
 // Reindeer: walking, facing right, on long legs with dark hooves, with branching antlers and a short tail.
@@ -422,7 +425,8 @@ const reindeer: LandSpecies = {
 		tail: [288, 246],
 		facesRight: true
 	},
-	reaction: 'jump'
+	reactions: ['jump', 'flip'],
+	surprise: 'soar'
 };
 
 // Snowy owl: flying, seen from the front, with its wings spread, ear tufts, and big round eyes.
@@ -534,7 +538,8 @@ const snowyOwl: LandSpecies = {
 	zone: [0.35, 0.95],
 	rig: {},
 	motion: { way: 'fly', rate: 1.4, wings: [396, 604] },
-	reaction: 'spin'
+	reactions: ['spin', 'wiggle'],
+	surprise: 'loop'
 };
 
 // Hare: sitting, facing right, with long ears, a big hind foot, and a fluffy tail; it gets around in hops.
@@ -639,7 +644,8 @@ const hare: LandSpecies = {
 	zone: [0, 0],
 	rig: {},
 	motion: { way: 'hop', rate: 1.5, tail: [334, 360], head: [600, 262], facesRight: true },
-	reaction: 'flip'
+	reactions: ['flip', 'jump'],
+	surprise: 'bounce'
 };
 
 export const species: LandSpecies[] = [penguin, snowman, polarBear, reindeer, snowyOwl, hare];

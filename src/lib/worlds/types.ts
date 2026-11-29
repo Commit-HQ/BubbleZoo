@@ -67,11 +67,15 @@ export type Motion = {
 };
 
 /**
- * What a creature does when a child touches it. `hide` draws its legs, head and tail in, as a turtle into its
- * shell; `buzz` loops the loop twice in the air and blows a kiss, as a mosquito; `launch` fires up its engine
- * and flies a big loop on its flame, as a rocket; `slide` tips over and slides on its belly, as a penguin;
- * `pounce` leaps and dives nose first into the ground, as a fox; `charge` paws the ground and charges, head
- * down, as a triceratops.
+ * What a creature does when a child touches it. The everyday plays are short, and a little different each time:
+ * `jump`, `spin`, `flip`, `roll`, `wiggle`, `grow`, `dash`, `glow`, `roar`. The surprises, one for each species,
+ * come only now and then (src/lib/worlds/plays.ts), and move the creature about the world: `hide` draws its legs,
+ * head and tail in, as a turtle into its shell; `buzz` loops the loop twice and blows a kiss, as a mosquito;
+ * `launch` fires up its engine and loops on its flame, as a rocket; `slide` slides on its belly, as a penguin;
+ * `pounce` leaps and dives nose first into the ground, as a fox; `charge` paws the ground and charges, head down,
+ * as a triceratops; `soar` runs up into the sky and lands far off, as Santa's reindeer; `loop` loops the loop,
+ * leaving sparkles; `bounce` bounces higher and higher; `twirl` spins like a top until it's dizzy; `dance` dances
+ * to a little tune; `quake` stomps until every creature jumps, and roars; `shine` grows and shines, with stars.
  */
 export type Reaction =
 	| 'jump'
@@ -81,17 +85,27 @@ export type Reaction =
 	| 'wiggle'
 	| 'grow'
 	| 'dash'
-	| 'hide'
 	| 'glow'
 	| 'roar'
+	| 'hide'
 	| 'buzz'
 	| 'launch'
 	| 'slide'
 	| 'pounce'
-	| 'charge';
+	| 'charge'
+	| 'soar'
+	| 'loop'
+	| 'bounce'
+	| 'twirl'
+	| 'dance'
+	| 'quake'
+	| 'shine';
 
-/** A species of a land world: its drawing, and how it moves and plays. */
-export type LandSpecies = Figure & { motion: Motion; reaction: Reaction };
+/**
+ * A species of a land world: its drawing, how it moves, its everyday plays (one or more, picked in turn at
+ * random), and its surprise.
+ */
+export type LandSpecies = Figure & { motion: Motion; reactions: Reaction[]; surprise: Reaction };
 
 /** One kind of scenery, scattered across the world. Colours are CSS colours. */
 export type Prop =

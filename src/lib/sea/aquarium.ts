@@ -3,7 +3,17 @@
 // makes a current, and touching a creature makes it react.
 
 import * as THREE from 'three';
-import { audio, pentatonic, pop, tone, wake } from '#lib/media/sound.ts';
+import {
+	audio,
+	jig,
+	magic,
+	pentatonic,
+	pop,
+	swoop,
+	tone,
+	twinkle,
+	wake
+} from '#lib/media/sound.ts';
 import { goingHome, makingWay, ROOM, type Keepsake } from '#lib/worlds/room.ts';
 import { Creature, DEPTH, type Food, type Tank } from './creature.ts';
 import { Effects } from './fx.ts';
@@ -16,6 +26,15 @@ import { SURFACE, water } from './water.ts';
 const FOV = 40;
 const CAMERA_Z = 14;
 const FOOD_Z = 0.5;
+
+/** The sound of each surprise a sea creature can play (creature.ts). */
+const SURPRISE_SOUNDS: Record<string, () => void> = {
+	loop: swoop,
+	leap: magic,
+	rainbow: twinkle,
+	disco: () => jig(),
+	dance: () => jig()
+};
 
 /** A drawing that came from the camera (or was fake-coloured). */
 export type Drawing = {
@@ -317,6 +336,9 @@ export class Aquarium implements Tank {
 	ink(at: THREE.Vector3) {
 		this.effects.ink(at);
 	}
+	ring(at: THREE.Vector3) {
+		this.effects.ring(at);
+	}
 
 	private dropFood(at: THREE.Vector3, count = 3) {
 		for (let i = 0; i < count; i++) {
@@ -386,8 +408,9 @@ export class Aquarium implements Tank {
 		};
 		if (hit) {
 			finger.mode = 'creature';
-			hit.creature.react(hit.point, this);
-			if (this.sound) this.safe(pop);
+			// A surprise has a sound of its own; an everyday play, a bubble's pop.
+			const surprise = hit.creature.react(hit.point, this);
+			if (this.sound) this.safe(surprise ? SURPRISE_SOUNDS[surprise] : pop);
 		} else {
 			this.dropFood(world);
 			this.effects.ring(world);

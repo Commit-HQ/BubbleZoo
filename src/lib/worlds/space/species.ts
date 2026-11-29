@@ -162,7 +162,8 @@ const rocket: LandSpecies = {
 	zone: [0.1, 0.9],
 	rig: {},
 	motion: { way: 'float', rate: 1, tail: [262, 280], facesRight: true },
-	reaction: 'launch'
+	reactions: ['dash', 'spin'],
+	surprise: 'launch'
 };
 
 // Astronaut: seen from the front in a chubby space suit, with a round helmet, a visor with a face behind it,
@@ -259,7 +260,8 @@ const astronaut: LandSpecies = {
 	zone: [0.1, 0.8],
 	rig: {},
 	motion: { way: 'float', rate: 1.5, wings: [376, 624] },
-	reaction: 'flip'
+	reactions: ['flip', 'wiggle'],
+	surprise: 'loop'
 };
 
 // Alien: a big round head with three eyes and two antennae, a small body, short arms and stubby legs.
@@ -354,7 +356,8 @@ const alien: LandSpecies = {
 	zone: [0.05, 0.75],
 	rig: {},
 	motion: { way: 'float', rate: 1 },
-	reaction: 'wiggle'
+	reactions: ['wiggle', 'grow'],
+	surprise: 'dance'
 };
 
 // UFO: a glass dome with a face, on a wide saucer with round lights, and a little round belly underneath.
@@ -436,7 +439,8 @@ const ufo: LandSpecies = {
 	zone: [0.45, 1],
 	rig: {},
 	motion: { way: 'float', rate: 1 },
-	reaction: 'glow'
+	reactions: ['glow', 'spin'],
+	surprise: 'twirl'
 };
 
 // Ringed planet: a round planet with a face, and a tilted ring that goes behind it at the top and in front of
@@ -514,7 +518,8 @@ const ringedPlanet: LandSpecies = {
 	zone: [0.25, 1],
 	rig: {},
 	motion: { way: 'float', rate: 0.6 },
-	reaction: 'spin'
+	reactions: ['spin', 'grow'],
+	surprise: 'shine'
 };
 
 // Comet: a smiling star flying to the right, with a tail of three wavy streaks streaming from its back.
@@ -575,7 +580,8 @@ const comet: LandSpecies = {
 	zone: [0.3, 1],
 	rig: {},
 	motion: { way: 'float', rate: 1, tail: [600, 280], wag: 0.45, facesRight: true },
-	reaction: 'dash'
+	reactions: ['dash', 'spin'],
+	surprise: 'loop'
 };
 
 export const species: LandSpecies[] = [rocket, astronaut, alien, ufo, ringedPlanet, comet];

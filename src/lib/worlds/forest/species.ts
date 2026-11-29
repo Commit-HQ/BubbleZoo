@@ -86,7 +86,8 @@ const hedgehog: LandSpecies = {
 	zone: [0, 0],
 	rig: {},
 	motion: { way: 'walk', rate: 2.6, legs: 462, facesRight: true },
-	reaction: 'roll'
+	reactions: ['roll', 'jump'],
+	surprise: 'twirl'
 };
 
 // Squirrel: sitting up, facing right, with tufted ears, an acorn in its paw, a big hind foot, and a huge bushy
@@ -238,7 +239,8 @@ const squirrel: LandSpecies = {
 	zone: [0, 0],
 	rig: {},
 	motion: { way: 'hop', rate: 1.6, tail: [452, 440], head: [600, 260], facesRight: true },
-	reaction: 'flip'
+	reactions: ['flip', 'jump'],
+	surprise: 'soar'
 };
 
 // Fox: walking, facing right, with a big head, pointed ears, a white cheek, dark socks, and a bushy tail that
@@ -349,7 +351,8 @@ const fox: LandSpecies = {
 		head: [690, 256],
 		facesRight: true
 	},
-	reaction: 'pounce'
+	reactions: ['dash', 'jump'],
+	surprise: 'pounce'
 };
 
 // Tawny owl: flying, seen from the front, round-headed with no ear tufts, a heart-shaped face, wings raised
@@ -464,7 +467,8 @@ const tawnyOwl: LandSpecies = {
 	zone: [0.4, 0.95],
 	rig: {},
 	motion: { way: 'fly', rate: 1.2, wings: [380, 620] },
-	reaction: 'spin'
+	reactions: ['spin', 'wiggle'],
+	surprise: 'loop'
 };
 
 // Deer (a roe deer): walking, facing right, a slender fawn with big ears, white spots on its back, a short tail,
@@ -572,7 +576,8 @@ const deer: LandSpecies = {
 		tail: [296, 262],
 		facesRight: true
 	},
-	reaction: 'jump'
+	reactions: ['jump', 'flip'],
+	surprise: 'bounce'
 };
 
 // Brown bear: standing up, seen from the front, with round ears, a muzzle and button nose, a round tummy, and
@@ -666,7 +671,8 @@ const brownBear: LandSpecies = {
 	zone: [0, 0],
 	rig: {},
 	motion: { way: 'walk', rate: 1.4, legs: 484, wings: [372, 628] },
-	reaction: 'roar'
+	reactions: ['roar', 'wiggle'],
+	surprise: 'dance'
 };
 
 export const species: LandSpecies[] = [hedgehog, squirrel, fox, tawnyOwl, deer, brownBear];

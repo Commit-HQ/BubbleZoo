@@ -90,7 +90,8 @@ const frog: LandSpecies = {
 	zone: [0, 0],
 	rig: {},
 	motion: { way: 'hop', rate: 1.2, head: [700, 300], facesRight: true },
-	reaction: 'jump'
+	reactions: ['jump', 'wiggle'],
+	surprise: 'bounce'
 };
 
 // Duck: a mallard paddling on the pond, facing right, with a round head, a flat beak, a ring round its neck, a
@@ -168,7 +169,8 @@ const duck: LandSpecies = {
 	zone: [0, 0],
 	rig: {},
 	motion: { way: 'paddle', rate: 1.4, tail: [250, 330], head: [640, 280], facesRight: true },
-	reaction: 'wiggle'
+	reactions: ['wiggle', 'spin'],
+	surprise: 'dance'
 };
 
 // White stork: walking, facing right, on long red legs, with a long red beak, a long neck, and black feathers at
@@ -267,7 +269,8 @@ const stork: LandSpecies = {
 		tail: [244, 296],
 		facesRight: true
 	},
-	reaction: 'jump'
+	reactions: ['jump', 'wiggle'],
+	surprise: 'soar'
 };
 
 // Dragonfly: flying, seen from above, with a round head and big eyes, four long wings and a long striped tail.
@@ -346,7 +349,8 @@ const dragonfly: LandSpecies = {
 	zone: [0.1, 0.55],
 	rig: {},
 	motion: { way: 'fly', rate: 3, wings: [424, 576] },
-	reaction: 'spin'
+	reactions: ['spin', 'dash'],
+	surprise: 'loop'
 };
 
 // European pond turtle: walking slowly, facing right, with a high round shell, a smiling head, two stubby legs and
@@ -457,7 +461,8 @@ const pondTurtle: LandSpecies = {
 		tail: [236, 350],
 		facesRight: true
 	},
-	reaction: 'hide'
+	reactions: ['wiggle', 'jump'],
+	surprise: 'hide'
 };
 
 // Mosquito: the rit's best-known neighbour, made friendly. Flying, facing right, with a big round head and eye, a
@@ -544,7 +549,8 @@ const mosquito: LandSpecies = {
 	zone: [0.25, 0.75],
 	rig: {},
 	motion: { way: 'fly', rate: 5, wing: [500, 196], facesRight: true },
-	reaction: 'buzz'
+	reactions: ['dash', 'spin'],
+	surprise: 'buzz'
 };
 
 export const species: LandSpecies[] = [frog, duck, stork, dragonfly, pondTurtle, mosquito];

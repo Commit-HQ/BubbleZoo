@@ -5,6 +5,7 @@
 
 import * as THREE from 'three';
 import type { Shape } from '#lib/sea/mesh.ts';
+import { nextPlay, startPlays } from '#lib/worlds/plays.ts';
 import type { LandSpecies, Reaction } from '#lib/worlds/types.ts';
 import { Kind, type Food, type Particles } from './particles.ts';
 
@@ -196,13 +197,16 @@ const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
 /**
  * What a touch set going. For a play that moves the creature, `from` is where it began and `ahead` the way it
  * goes on the screen (1 to the right); a loop-the-loop goes `up` (or down, -1) round a loop of radius `r`;
- * `puff` counts towards the next puff of dust, snow or fire.
+ * `puff` counts towards the next puff of dust, snow or fire. An everyday play is a little different each time:
+ * bigger or smaller by its `amount`, and one way or the other by its `sign`.
  */
 type Action = {
 	kind: Reaction;
 	time: number;
 	length: number;
 	from: THREE.Vector3;
+	amount: number;
+	sign: number;
 	ahead?: number;
 	up?: number;
 	r?: number;
@@ -224,6 +228,46 @@ const SKID = 2.2;
 /** A penguin's slide: tipped over by SLIDE, sliding until STAND (seconds). */
 const SLIDE = 0.35;
 const STAND = 2.0;
+/** Soaring: crouched until TAKE_OFF, in the sky until TOUCH_DOWN (seconds). */
+const TAKE_OFF = 0.35;
+const TOUCH_DOWN = 2.7;
+/** Bouncing: HOPS hops of HOP seconds each, each higher than the last. */
+const HOPS = 4;
+const HOP = 0.6;
+/** Dancing: a beat every BEAT seconds. */
+const BEAT = 0.4;
+/** A T-rex's quake: its stomps, and its roar (seconds). */
+const STOMPS = [0.35, 1.0, 1.65];
+const ROAR = 2.2;
+
+/** The colours of the sparkles a surprise leaves behind. */
+const SPARKLES = ['#fff6b0', '#ffffff', '#ffd6f5', '#9fe8ff'];
+
+/** How long each play lasts, in seconds. */
+const LENGTHS: Record<Reaction, number> = {
+	jump: 1.0,
+	spin: 1.1,
+	flip: 1.2,
+	roll: 1.6,
+	wiggle: 0.9,
+	grow: 1.2,
+	dash: 1.4,
+	glow: 2.4,
+	roar: 1.6,
+	hide: 3.4,
+	buzz: 2.6,
+	launch: 3.0,
+	slide: 2.6,
+	pounce: 2.8,
+	charge: 3.0,
+	soar: 3.2,
+	loop: 2.4,
+	bounce: HOPS * HOP + 0.4,
+	twirl: 2.8,
+	dance: BEAT * 8,
+	quake: 3.4,
+	shine: 2.6
+};
 
 let serial = 0;
 
@@ -312,6 +356,8 @@ export class Critter {
 	touched = -Infinity;
 	/** Seconds left until the child's name above the creature disappears. */
 	nameTime = 0;
+	/** Its touches since its last surprise, and when the next one comes (src/lib/worlds/plays.ts). */
+	private readonly plays = startPlays();
 	private yaw = 0;
 	private roll = 0;
 	private spin = 0;
@@ -454,68 +500,78 @@ export class Critter {
 			kind: air ? 'spin' : 'jump',
 			time: 0,
 			length: air ? 1.1 : 1.0,
-			from: this.position.clone()
+			from: this.position.clone(),
+			amount: 1,
+			sign: 1
 		};
 	}
 
-	/** A finger's touch: the creature plays as its species does, and its name shows. */
+	/**
+	 * A finger's touch: the creature plays one of its species' everyday plays, or, now and then, its surprise, and
+	 * its name shows.
+	 */
 	react(at: THREE.Vector3, field: Field) {
 		if (this.mode !== 'live') return;
 		this.touched = field.time;
 		if (this.action) return;
 		this.nameTime = 4;
-		const reaction = this.species.reaction;
-		const length = {
-			jump: 1.0,
-			spin: 1.1,
-			flip: 1.2,
-			roll: 1.6,
-			wiggle: 0.9,
-			grow: 1.2,
-			dash: 1.4,
-			hide: 3.4,
-			glow: 2.4,
-			roar: 1.6,
-			buzz: 2.6,
-			launch: 3.0,
-			slide: 2.6,
-			pounce: 2.8,
-			charge: 3.0
-		}[reaction];
-		const action: Action = { kind: reaction, time: 0, length, from: at.clone() };
+		const { reactions, surprise } = this.species;
+		const next = nextPlay(this.plays, reactions.length);
+		const reaction = next === 'surprise' ? surprise : reactions[next];
+		this.play(reaction, at, field);
+		field.played(this, reaction);
+	}
+
+	/** A fright from something nearby, a T-rex's stomp: a little jump, which isn't one of its plays. */
+	startle() {
+		if (this.mode !== 'live' || this.action) return;
+		this.action = {
+			kind: 'jump',
+			time: 0,
+			length: 0.8,
+			from: this.position.clone(),
+			amount: 0.55 + Math.random() * 0.2,
+			sign: 1
+		};
+	}
+
+	/** Starts a play: how big and which way, and, for one that moves it, where it goes. */
+	private play(reaction: Reaction, at: THREE.Vector3, field: Field) {
+		const action: Action = {
+			kind: reaction,
+			time: 0,
+			length: LENGTHS[reaction],
+			from: this.position.clone(),
+			amount: 0.8 + Math.random() * 0.45,
+			sign: Math.random() < 0.5 ? -1 : 1
+		};
 		this.action = action;
-		if (reaction === 'buzz' || reaction === 'launch') {
-			// The loops start where it is, the way it faces, and go down instead of up when there's no room above.
-			action.from.copy(this.position);
-			action.ahead = this.nose();
+		const half = field.halfWidth(this.position.z);
+		// Along the ground, or across the sky: away from the finger for a slide, the way it faces otherwise (either
+		// way for a front view), and towards the middle when it's near a side.
+		action.ahead = this.side ? this.nose() : action.sign;
+		if (reaction === 'slide') action.ahead = Math.sign(this.position.x - at.x) || action.sign;
+		if (Math.abs(this.position.x) > half * 0.5) action.ahead = -Math.sign(this.position.x);
+		if (reaction === 'buzz' || reaction === 'launch' || reaction === 'loop') {
+			// Loops go up, or down where there's no room above.
 			const band = this.way === 'fly' ? AIR : SPACE;
 			const above = band[1] - this.position.y;
 			const below = this.position.y - band[0];
-			if (reaction === 'buzz') {
-				action.r = 0.45 + this.scale * 0.25;
-				action.up = 2 * action.r > above ? -1 : 1;
-			} else {
+			if (reaction === 'launch') {
 				action.up = above >= below ? 1 : -1;
 				action.r = clamp(Math.max(above, below) / 2 - 0.2, 0.9, 2.4);
+			} else {
+				const r = reaction === 'buzz' ? 0.45 + this.scale * 0.25 : 0.7 + this.scale * 0.3;
+				action.up = 2 * r <= above ? 1 : 2 * r <= below ? -1 : above >= below ? 1 : -1;
+				action.r = Math.max(0.5, Math.min(r, Math.max(above, below) / 2 - 0.05));
 			}
-		}
-		if (reaction === 'slide' || reaction === 'pounce' || reaction === 'charge') {
-			// A slide goes away from the finger, a pounce and a charge the way it faces, and all of them towards the
-			// middle when it's near a side.
-			action.from.copy(this.position);
-			action.ahead =
-				reaction === 'slide'
-					? Math.sign(this.position.x - at.x) || (Math.random() < 0.5 ? -1 : 1)
-					: this.nose();
-			if (Math.abs(this.position.x) > field.halfWidth(this.position.z) * 0.5)
-				action.ahead = -Math.sign(this.position.x);
+			if (this.side) action.ahead = this.nose();
 		}
 		if (reaction === 'dash') {
 			const away = tmp.copy(this.position).sub(at).setY(0);
 			if (away.lengthSq() < 1e-4) away.set(Math.random() - 0.5, 0, 0);
-			this.velocity.copy(away.normalize().multiplyScalar(this.cruise * 4));
+			this.velocity.copy(away.normalize().multiplyScalar(this.cruise * 4 * action.amount));
 		}
-		field.played(this, reaction);
 	}
 
 	nudge(force: THREE.Vector3) {
@@ -855,6 +911,18 @@ export class Critter {
 				return this.pounce(dt, action, field);
 			case 'charge':
 				return this.charge(dt, action, field);
+			case 'loop':
+				return this.loopAbout(dt, action, field);
+			case 'soar':
+				return this.soar(dt, action, field);
+			case 'bounce':
+				return this.bounceAbout(dt, action, field);
+			case 'dance':
+				return this.dance(dt, action, field);
+			case 'twirl':
+			case 'quake':
+			case 'shine':
+				return this.inPlace(dt, action, field);
 			default:
 				return false;
 		}
@@ -968,6 +1036,158 @@ export class Critter {
 		return true;
 	}
 
+	/** Where it stays during a play: on the ground, or, in the air, where the play began. */
+	private restY(field: Field, action: Action) {
+		return this.way === 'fly' || this.way === 'float' ? action.from.y : this.floorY(field);
+	}
+
+	/** Sparkles left behind as it goes, `rate` a second: a trail of magic. */
+	private trail(action: Action, dt: number, field: Field, rate: number) {
+		for (let i = this.puffs(action, dt, rate); i > 0; i--)
+			field.particles.add(
+				Kind.Sparkle,
+				tmp
+					.copy(this.position)
+					.add(
+						tmp2.set(
+							(Math.random() - 0.5) * 0.5 * this.scale,
+							(Math.random() - 0.5) * 0.4 * this.scale,
+							0
+						)
+					),
+				SPARKLES[Math.floor(Math.random() * SPARKLES.length)],
+				{
+					velocity: tmp2.set((Math.random() - 0.5) * 0.4, (Math.random() - 0.2) * 0.4, 0),
+					size: 0.25 + Math.random() * 0.25,
+					life: 0.9,
+					drag: 1
+				}
+			);
+	}
+
+	/** A loop-the-loop, nose first for a side view and cartwheeling for a front one, with sparkles behind. */
+	private loopAbout(dt: number, action: Action, field: Field) {
+		const t = action.time;
+		const end = action.length * 0.8;
+		if (t >= end) {
+			if (t - dt < end)
+				field.particles.burst(Kind.Sparkle, this.position, SPARKLES, 14, { size: 0.35, speed: 2 });
+			return false;
+		}
+		this.turnTo(dt, action.ahead ?? 1, 8);
+		this.loopTheLoop(action, ease(t / end));
+		this.trail(action, dt, field, 40);
+		return true;
+	}
+
+	/** Up into the sky at a run, like Santa's reindeer, in a big arc with sparkles behind, and down far off. */
+	private soar(dt: number, action: Action, field: Field) {
+		const t = action.time;
+		const ahead = action.ahead ?? 1;
+		this.velocity.set(0, 0, 0);
+		const floor = this.floorY(field);
+		if (t < TAKE_OFF) {
+			this.turnTo(dt, ahead, 8);
+			this.position.y = floor;
+			return true;
+		}
+		const half = field.halfWidth(this.position.z) - this.scale * 0.6;
+		const to = clamp(action.from.x + ahead * (4 + this.scale), -half, half);
+		if (t < TOUCH_DOWN) {
+			const k = (t - TAKE_OFF) / (TOUCH_DOWN - TAKE_OFF);
+			const high = Math.max(1, Math.min(2.8 + this.scale * 0.3, AIR[1] - floor - this.tall * 0.5));
+			this.position.x = action.from.x + (to - action.from.x) * k * k * (3 - 2 * k);
+			this.position.y = floor + Math.sin(k * Math.PI) * (high + Math.sin(k * Math.PI * 3) * 0.2);
+			// Its legs run on the air.
+			this.stepClock += dt * Math.PI * 2 * 2.2;
+			this.velocity.set(ahead * this.cruise, 0, 0);
+			this.trail(action, dt, field, 45);
+			return true;
+		}
+		this.position.set(to, floor, this.position.z);
+		if (t - dt < TOUCH_DOWN) field.burst(tmp.set(to, field.ground ?? floor, this.position.z), 12);
+		return true;
+	}
+
+	/** Hops that go higher and higher, a little way on each time, squashing as it lands. */
+	private bounceAbout(dt: number, action: Action, field: Field) {
+		const t = action.time;
+		const ahead = action.ahead ?? 1;
+		this.velocity.set(0, 0, 0);
+		this.turnTo(dt, ahead, 8);
+		const floor = this.restY(field, action);
+		const end = HOPS * HOP;
+		const hop = Math.min(HOPS - 1, Math.floor(t / HOP));
+		const k = t < end ? (t - hop * HOP) / HOP : 1;
+		const half = field.halfWidth(this.position.z) - this.scale * 0.6;
+		this.position.x = clamp(
+			action.from.x + ahead * 0.5 * (hop + k) * (0.8 + this.scale * 0.2),
+			-half,
+			half
+		);
+		const height = (0.5 + 0.55 * hop) * (0.8 + this.scale * 0.25);
+		this.position.y = floor + (t < end ? Math.sin(k * Math.PI) * height : 0);
+		if (Math.floor(t / HOP) !== Math.floor((t - dt) / HOP) && t <= end + dt)
+			field.burst(tmp.set(this.position.x, field.ground ?? floor, this.position.z), 4 + hop * 3);
+		return true;
+	}
+
+	/** A little dance on the spot: a hop and a lean to one side on every beat, then the other, and a spin to end. */
+	private dance(dt: number, action: Action, field: Field) {
+		const t = action.time;
+		this.velocity.set(0, 0, 0);
+		this.position.x = action.from.x + Math.sin((t / BEAT) * Math.PI) * 0.35;
+		this.position.y = this.restY(field, action);
+		if (Math.floor(t / BEAT) !== Math.floor((t - dt) / BEAT)) {
+			const top = tmp.copy(this.position).setY(this.position.y + this.tall * 0.6);
+			field.particles.burst(Kind.Sparkle, top, SPARKLES, 3, { size: 0.3, speed: 1 });
+		}
+		if (t >= action.length - BEAT && t - dt < action.length - BEAT)
+			field.particles.burst(Kind.Heart, this.position, ['#ff6fb1', '#ff8fa3'], 8, {
+				size: 0.4,
+				speed: 1.2
+			});
+		return true;
+	}
+
+	/**
+	 * A surprise on the spot. A twirl, with the world's own snow, leaves or sparkles swirling round; a quake, whose
+	 * stomps shake the world and make every creature near jump; or a shine, with stars bursting out.
+	 */
+	private inPlace(dt: number, action: Action, field: Field) {
+		const t = action.time;
+		const now = (moment: number) => t >= moment && t - dt < moment;
+		this.velocity.set(0, 0, 0);
+		this.position.y = this.restY(field, action);
+		if (action.kind === 'twirl' && t < 2.0) {
+			for (let i = this.puffs(action, dt, 16); i > 0; i--) {
+				const angle = t * 14 + Math.random();
+				const r = this.scale * 0.7;
+				field.burst(
+					tmp.set(
+						this.position.x + Math.cos(angle) * r,
+						this.position.y + (Math.random() - 0.3) * this.tall,
+						this.position.z + Math.sin(angle) * r * 0.5
+					),
+					1
+				);
+			}
+		}
+		if (action.kind === 'quake') {
+			for (const stomp of STOMPS) {
+				if (!now(stomp)) continue;
+				field.tremble(0.7);
+				field.burst(tmp.set(this.position.x, field.ground ?? this.position.y, this.position.z), 18);
+				for (const other of field.critters)
+					if (other !== this && other.position.distanceTo(this.position) < 9) other.startle();
+			}
+			if (now(ROAR)) field.tremble(1);
+		}
+		if (action.kind === 'shine' && (now(0.25) || now(1.3)))
+			field.particles.burst(Kind.Sparkle, this.position, SPARKLES, 22, { size: 0.45, speed: 3 });
+		return true;
+	}
+
 	/** A penguin's belly slide: it tips over head first, slides across the snow, and gets up again. */
 	private slide(dt: number, action: Action, field: Field) {
 		const t = action.time;
@@ -980,8 +1200,9 @@ export class Critter {
 			this.position.x += ahead * speed * dt;
 			// Snow sprays up behind it.
 			for (let i = this.puffs(action, dt, speed * 7); i > 0; i--) {
+				const behind = this.side ? this.width : this.height * 0.45;
 				const at = tmp.set(
-					this.position.x - ahead * this.height * this.scale * 0.45,
+					this.position.x - ahead * behind * this.scale,
 					(field.ground ?? this.position.y) + 0.1,
 					this.position.z
 				);
@@ -1182,15 +1403,19 @@ export class Critter {
 			const k = this.action.time / this.action.length;
 			switch (this.action.kind) {
 				case 'jump':
-					bounce = Math.sin(Math.min(1, k * 1.25) * Math.PI) * (0.9 + this.scale * 0.3);
+					bounce =
+						Math.sin(Math.min(1, k * 1.25) * Math.PI) *
+						(0.9 + this.scale * 0.3) *
+						this.action.amount;
 					squash = k < 0.1 ? 0.2 : k > 0.75 && k < 0.9 ? 0.2 : -0.1;
 					break;
 				case 'spin':
-					extraYaw = ease(k) * Math.PI * 2;
-					bounce = Math.sin(k * Math.PI) * 0.4;
+					extraYaw = ease(k) * Math.PI * 2 * this.action.sign;
+					bounce = Math.sin(k * Math.PI) * 0.4 * this.action.amount;
 					break;
 				case 'flip':
-					extraRoll = ease(k) * Math.PI * 2 * -this.facing;
+					// Forwards or backwards.
+					extraRoll = ease(k) * Math.PI * 2 * -this.facing * this.action.sign;
 					bounce =
 						Math.sin(k * Math.PI) * (1 + this.scale * 0.3) +
 						Math.abs(Math.sin(extraRoll)) * Math.max(0, this.width * this.scale - this.standing());
@@ -1203,10 +1428,10 @@ export class Critter {
 						Math.abs(Math.sin(extraRoll)) * Math.max(0, this.width * this.scale - this.standing());
 					break;
 				case 'wiggle':
-					extraRoll = Math.sin(k * Math.PI * 8) * 0.25 * (1 - k);
+					extraRoll = Math.sin(k * Math.PI * 8) * 0.25 * (1 - k) * this.action.amount;
 					break;
 				case 'grow':
-					grow = 1 + Math.sin(k * Math.PI) * 0.45;
+					grow = 1 + Math.sin(k * Math.PI) * 0.45 * this.action.amount;
 					break;
 				case 'hide': {
 					// In at once, a while inside, the head peeping out halfway to look around, and then all out again.
@@ -1258,8 +1483,25 @@ export class Critter {
 				}
 				case 'slide': {
 					// Tipped over head first, flippers flapping, then up again with a hop. Lying down, it rests on its side.
+					// A side view lies down on its belly instead, its legs drawn in.
 					const t = this.action.time;
 					const ahead = this.action.ahead ?? 1;
+					if (this.side) {
+						const lie =
+							t < SLIDE
+								? ease(t / SLIDE)
+								: t < STAND
+									? 1
+									: 1 - ease(Math.min(1, (t - STAND) / 0.45));
+						tuck.set(lie, 0);
+						const legs = u.uLegs.value as number;
+						bounce =
+							(legs > -9 ? -lie * (legs - this.feet) * this.scale : 0) +
+							Math.sin(Math.min(1, t / SLIDE) * Math.PI) * 0.35 +
+							(t > STAND ? Math.sin(Math.min(1, (t - STAND) / 0.45) * Math.PI) * 0.4 : 0);
+						extraRoll = -this.facing * 0.08 * lie;
+						break;
+					}
 					const lie =
 						t < SLIDE ? ease(t / SLIDE) : t < STAND ? 1 : 1 - ease(Math.min(1, (t - STAND) / 0.45));
 					extraRoll = (-ahead * lie * Math.PI) / 2;
@@ -1306,6 +1548,90 @@ export class Critter {
 						u.uNod.value =
 							-0.22 * this.facing * (1 - s) + Math.sin((t - SKID) * 28) * 0.1 * s * (1 - s);
 					}
+					break;
+				}
+				case 'loop':
+					if (this.action.time < this.action.length * 0.8) extraRoll = this.looped;
+					break;
+				case 'soar': {
+					// Crouched to leap, nose up as it rises and down as it comes in, running on the air; it lands softly.
+					const t = this.action.time;
+					if (t < TAKE_OFF) squash = 0.16 * Math.sin(Math.min(1, t / 0.15) * Math.PI * 0.5);
+					else if (t < TOUCH_DOWN) {
+						const s = (t - TAKE_OFF) / (TOUCH_DOWN - TAKE_OFF);
+						if (this.side) extraRoll = this.facing * 0.3 * Math.cos(s * Math.PI);
+						u.uStride.value = 0.07;
+					} else
+						squash =
+							0.22 *
+							Math.sin(
+								Math.min(1, ((t - TOUCH_DOWN) / (this.action.length - TOUCH_DOWN)) * 2) * Math.PI
+							);
+					break;
+				}
+				case 'bounce': {
+					// Squashed as it pushes off and as it lands, harder the higher it went, and stretched in the air.
+					const t = this.action.time;
+					const hop = Math.min(HOPS - 1, Math.floor(t / HOP));
+					const s = (t - hop * HOP) / HOP;
+					const hard = 0.12 + 0.05 * hop;
+					squash =
+						t >= HOPS * HOP
+							? 0.3 * Math.sin(Math.min(1, (t - HOPS * HOP) / 0.4) * Math.PI)
+							: s < 0.1 || s > 0.9
+								? hard
+								: -0.08;
+					if (this.side && t < HOPS * HOP) extraRoll = this.facing * 0.15 * Math.cos(s * Math.PI);
+					break;
+				}
+				case 'twirl': {
+					// Faster and faster, five times round, up off the ground; then dizzy, swaying as it comes down.
+					const t = this.action.time;
+					const spin = 2.0;
+					extraYaw = Math.PI * 2 * 5 * Math.min(1, t / spin) ** 2;
+					bounce = Math.sin(Math.min(1, t / spin) * Math.PI) * 0.7;
+					if (t > spin) {
+						const d = t - spin;
+						extraRoll = Math.sin(d * 14) * 0.2 * Math.exp(-d * 3.5);
+					}
+					break;
+				}
+				case 'dance': {
+					// A hop on every beat, leaning one way and then the other, and a spin on the last two.
+					const t = this.action.time;
+					const beat = Math.sin((t / BEAT) * Math.PI);
+					bounce = Math.abs(beat) * 0.5;
+					extraRoll = beat * 0.28;
+					squash = Math.abs(beat) < 0.25 ? 0.12 : 0;
+					const last = this.action.length - BEAT * 2;
+					if (t > last) extraYaw = ease((t - last) / (BEAT * 2)) * Math.PI * 2;
+					break;
+				}
+				case 'quake': {
+					// Up before each stomp, leaning back, and down hard; then a roar, its head high.
+					const t = this.action.time;
+					for (const stomp of STOMPS) {
+						const s = (t - (stomp - 0.3)) / 0.3;
+						if (s >= 0 && s < 1) {
+							bounce = Math.sin(s * Math.PI * 0.5) * 0.45;
+							extraRoll = this.facing * 0.12 * s;
+						}
+						const after = t - stomp;
+						if (after >= 0 && after < 0.2) squash = 0.25 * (1 - after / 0.2);
+					}
+					if (t > ROAR) {
+						const r = Math.min(1, (t - ROAR) / (this.action.length - ROAR));
+						grow = 1 + Math.sin(Math.min(1, r * 3) * Math.PI) * 0.22;
+						extraRoll = Math.sin(r * Math.PI * 12) * 0.05 * (1 - r);
+						u.uNod.value = 0.3 * this.facing * Math.sin(Math.min(1, r * 2) * Math.PI);
+					}
+					break;
+				}
+				case 'shine': {
+					// Bigger and shining, twinkling, and once round.
+					grow = 1 + Math.sin(k * Math.PI) * 0.5;
+					glow = Math.min(1, Math.sin(k * Math.PI) * 1.4) * (0.8 + 0.2 * Math.sin(this.age * 20));
+					extraYaw = ease(k) * Math.PI * 2;
 					break;
 				}
 				case 'dash':

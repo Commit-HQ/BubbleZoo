@@ -213,7 +213,8 @@ const tRex: LandSpecies = {
 		head: [600, 200],
 		facesRight: true
 	},
-	reaction: 'roar'
+	reactions: ['roar', 'wiggle'],
+	surprise: 'quake'
 };
 
 // Triceratops: walking, facing right, with a big bumpy frill behind its head, two long horns over its eye,
@@ -340,7 +341,8 @@ const triceratops: LandSpecies = {
 		head: [700, 320],
 		facesRight: true
 	},
-	reaction: 'charge'
+	reactions: ['dash', 'wiggle'],
+	surprise: 'charge'
 };
 
 // Brachiosaurus: the biggest, walking slowly, facing right, its long neck holding a little head up high.
@@ -424,7 +426,8 @@ const brachiosaurus: LandSpecies = {
 		head: [612, 262],
 		facesRight: true
 	},
-	reaction: 'grow'
+	reactions: ['grow', 'wiggle'],
+	surprise: 'dance'
 };
 
 // Stegosaurus: walking, facing right, with big plates along its back and spikes at the end of its tail.
@@ -511,7 +514,8 @@ const stegosaurus: LandSpecies = {
 		head: [700, 340],
 		facesRight: true
 	},
-	reaction: 'wiggle'
+	reactions: ['wiggle', 'jump'],
+	surprise: 'bounce'
 };
 
 // Pterodactyl: flying, seen from the front with its wings spread, its head turned to show beak and crest.
@@ -640,7 +644,8 @@ const pterodactyl: LandSpecies = {
 	zone: [0.4, 0.95],
 	rig: {},
 	motion: { way: 'fly', rate: 1.2, wings: [340, 660] },
-	reaction: 'flip'
+	reactions: ['flip', 'spin'],
+	surprise: 'loop'
 };
 
 // A baby dinosaur peeking out of its cracked egg, with a piece of the shell on its head. It hops about.
@@ -750,7 +755,8 @@ const dinoEgg: LandSpecies = {
 	zone: [0, 0],
 	rig: {},
 	motion: { way: 'hop', rate: 1.4 },
-	reaction: 'jump'
+	reactions: ['jump', 'wiggle'],
+	surprise: 'twirl'
 };
 
 export const species: LandSpecies[] = [

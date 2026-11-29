@@ -127,11 +127,11 @@ export function pop() {
 	}
 }
 
-/** A big creature's roar: a low, rough note that rises and falls, for the dinosaurs. */
-export function growl() {
+/** A big creature's roar: a low, rough note that rises and falls, for the dinosaurs, `when` seconds from now. */
+export function growl(when = 0) {
 	try {
 		const output = audio();
-		const start = output.currentTime;
+		const start = output.currentTime + when;
 		const oscillator = output.createOscillator();
 		oscillator.type = 'sawtooth';
 		oscillator.frequency.setValueAtTime(70, start);
@@ -407,6 +407,143 @@ export function stampede() {
 			whoosh(output, start + at, 0.22, { from: 900, to: 400, q: 1.2, gain: 0.3 });
 		for (let at = 0.8; at < 2.2; at += 0.17) thump(output, at, { frequency: 75, gain: 0.32 });
 		whoosh(output, start + 2.2, 0.45, { from: 2600, to: 700, q: 0.9, gain: 0.14 });
+	} catch {
+		// Silence is fine.
+	}
+}
+
+/** Bell notes of the pentatonic scale, from `from` up or down `count` steps, `every` seconds apart from `when`. */
+function run(
+	when: number,
+	from: number,
+	count: number,
+	every: number,
+	{ down = false, gain = 0.1 } = {}
+) {
+	const now = audio().currentTime;
+	for (let i = 0; i < count; i++)
+		tone(pentatonic(from + (down ? -i : i)), {
+			instrument: 'bell',
+			when: now + when + i * every,
+			gain
+		});
+}
+
+/** A soar's magic: bell notes running up the scale as it takes off, and down again as it lands. */
+export function magic() {
+	try {
+		run(0.3, 5, 8, 0.06);
+		whoosh(audio(), audio().currentTime + 0.35, 2.3, { from: 400, to: 1400, q: 0.7, gain: 0.05 });
+		run(2.5, 12, 6, 0.05, { down: true, gain: 0.08 });
+	} catch {
+		// Silence is fine.
+	}
+}
+
+/** A loop's swoop: a whoosh that rises and falls with the loop, and a twinkle at the end. */
+export function swoop() {
+	try {
+		const output = audio();
+		whoosh(output, output.currentTime, 1.9, { from: 500, to: 2200, q: 1, gain: 0.12 });
+		run(1.9, 10, 4, 0.07, { gain: 0.08 });
+	} catch {
+		// Silence is fine.
+	}
+}
+
+/** Boings, one for each of `hops` hops `every` seconds, each higher than the last, and a thump to land. */
+export function boings(hops = 4, every = 0.6) {
+	try {
+		const output = audio();
+		for (let i = 0; i < hops; i++) {
+			const start = output.currentTime + i * every;
+			const oscillator = output.createOscillator();
+			oscillator.type = 'triangle';
+			oscillator.frequency.setValueAtTime(200 * 1.26 ** i, start);
+			oscillator.frequency.exponentialRampToValueAtTime(620 * 1.26 ** i, start + 0.18);
+			const volume = output.createGain();
+			volume.gain.setValueAtTime(0.17, start);
+			volume.gain.exponentialRampToValueAtTime(0.0001, start + 0.28);
+			oscillator.connect(volume).connect(output.destination);
+			oscillator.start(start);
+			oscillator.stop(start + 0.3);
+		}
+		thump(output, hops * every, { frequency: 110, gain: 0.25 });
+	} catch {
+		// Silence is fine.
+	}
+}
+
+/** A twirl's whirl: a note that winds up, faster and higher, then wobbles dizzily down. */
+export function whirl() {
+	try {
+		const output = audio();
+		const start = output.currentTime;
+		const oscillator = output.createOscillator();
+		oscillator.type = 'triangle';
+		oscillator.frequency.setValueAtTime(220, start);
+		oscillator.frequency.exponentialRampToValueAtTime(1300, start + 2.0);
+		oscillator.frequency.exponentialRampToValueAtTime(330, start + 2.7);
+		const wobble = output.createOscillator();
+		wobble.frequency.setValueAtTime(5, start);
+		wobble.frequency.linearRampToValueAtTime(28, start + 2.0);
+		wobble.frequency.linearRampToValueAtTime(4, start + 2.7);
+		const depth = output.createGain();
+		depth.gain.value = 40;
+		wobble.connect(depth).connect(oscillator.frequency);
+		const volume = output.createGain();
+		volume.gain.setValueAtTime(0.0001, start);
+		volume.gain.exponentialRampToValueAtTime(0.1, start + 0.15);
+		volume.gain.setValueAtTime(0.1, start + 2.3);
+		volume.gain.exponentialRampToValueAtTime(0.0001, start + 2.75);
+		oscillator.connect(volume).connect(output.destination);
+		for (const source of [oscillator, wobble]) {
+			source.start(start);
+			source.stop(start + 2.8);
+		}
+	} catch {
+		// Silence is fine.
+	}
+}
+
+/** A little tune to dance to, on the xylophone: a note on every half beat, and a bell to end. */
+export function jig(beat = 0.4) {
+	try {
+		const now = audio().currentTime;
+		const tune = [5, 7, 9, 7, 5, 7, 9, 10, 9, 7, 5, 4, 5, 7, 9, 10];
+		tune.forEach((step, i) =>
+			tone(pentatonic(step), { instrument: 'xylophone', when: now + (i * beat) / 2, gain: 0.1 })
+		);
+		tone(pentatonic(10), { instrument: 'bell', when: now + tune.length * (beat / 2), gain: 0.1 });
+	} catch {
+		// Silence is fine.
+	}
+}
+
+/** A T-rex's quake: a boom for each of its `stomps`, felt as much as heard, and its roar `roar` seconds on. */
+export function quake(stomps = [0.35, 1.0, 1.65], roar = 2.2) {
+	try {
+		const output = audio();
+		for (const at of stomps) {
+			thump(output, at, { frequency: 58, gain: 0.5, length: 0.4 });
+			whoosh(output, output.currentTime + at, 0.4, {
+				type: 'lowpass',
+				from: 500,
+				to: 120,
+				gain: 0.25
+			});
+		}
+		growl(roar);
+	} catch {
+		// Silence is fine.
+	}
+}
+
+/** A shine's twinkle: high bell notes in a sparkling run, twice. */
+export function twinkle() {
+	try {
+		run(0.2, 10, 6, 0.05, { gain: 0.08 });
+		run(1.25, 12, 6, 0.05, { gain: 0.08 });
 	} catch {
 		// Silence is fine.
 	}
