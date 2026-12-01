@@ -8,42 +8,62 @@
 	import { pageSvg } from '#lib/paper/sheet.ts';
 	import { appPath } from '#lib/paths.ts';
 	import { siteHost } from '#lib/project.ts';
-	import { allSpecies, isWorld, worldById, worlds, type WorldId } from '#lib/worlds/index.ts';
+	import { allSpecies, isWorld, worlds, type WorldId } from '#lib/worlds/index.ts';
 	import { speciesName } from '#lib/worlds/words.ts';
 	import { page } from '$app/state';
 	import { inkButton } from '#lib/app/ui.ts';
 	import type { PageProps } from './$types';
 
 	// The colouring sheets, for a grown-up to print: each species on an A4 sheet of its own, lying, with the
-	// camera's markers in its corners, in the page's language. A world's sheets show at a time, the one the
-	// settings opened this page for (?world=), or the sea; how many of each is chosen here, and they print
-	// together. The settings open this page in a new tab, so the creatures on the screen stay.
+	// camera's markers in its corners, in the page's language. A grown-up chooses one world or more, starting with
+	// the one the settings opened this page for (?world=), or the sea, and how many of each sheet; the chosen
+	// worlds' sheets print together, a world after another. The settings open this page in a new tab, so the
+	// creatures on the screen stay.
 	let { data }: PageProps = $props();
 	const t = $derived(messages[data.locale]);
 
-	let world = $state<WorldId>('sea');
-	const species = $derived(worldById[world].species);
+	let chosen = $state<WorldId[]>(['sea']);
+	// In the order of the worlds, whichever order they were chosen in.
+	const shown = $derived(worlds.filter((w) => chosen.includes(w.id)));
+	const everyWorld = $derived(shown.length === worlds.length);
 	let copies = $state<Record<string, number>>(Object.fromEntries(allSpecies.map((s) => [s.id, 1])));
-	const total = $derived(species.reduce((sum, s) => sum + copies[s.id], 0));
+	const total = $derived(
+		shown.reduce((sum, w) => sum + w.species.reduce((n, s) => n + copies[s.id], 0), 0)
+	);
 	const svgs = $derived(
 		Object.fromEntries(
-			species.map((s) => [
-				s.id,
-				pageSvg(s, {
-					title: speciesName(data.locale, s.id),
-					name: t.app.sheets.name,
-					steps: [...t.app.sheets.steps, t.worlds[world].alive],
-					footer: `BubbleZoo · ${siteHost()}`
-				})
-			])
+			shown.flatMap((w) =>
+				w.species.map((s) => [
+					s.id,
+					pageSvg(s, {
+						title: speciesName(data.locale, s.id),
+						name: t.app.sheets.name,
+						steps: [...t.app.sheets.steps, t.worlds[w.id].alive],
+						footer: `BubbleZoo · ${siteHost()}`
+					})
+				])
+			)
 		)
 	);
-	const pages = $derived(species.flatMap((s) => Array.from({ length: copies[s.id] }, () => s.id)));
+	const pages = $derived(
+		shown.flatMap((w) => w.species.flatMap((s) => Array.from({ length: copies[s.id] }, () => s.id)))
+	);
+
+	function toggle(id: WorldId) {
+		chosen = chosen.includes(id) ? chosen.filter((c) => c !== id) : [...chosen, id];
+	}
+	function toggleAll() {
+		chosen = everyWorld ? [] : worlds.map((w) => w.id);
+	}
+
+	const chip =
+		'inline-flex min-h-11 items-center gap-1.5 rounded-full px-4 font-display text-lg font-semibold ring-1 ring-ink/15 aria-pressed:bg-ink aria-pressed:text-white';
+
 	// The printed sheets exist only in the browser, where the number of each can change.
 	let mounted = $state(false);
 	onMount(() => {
 		const asked = page.url.searchParams.get('world');
-		if (isWorld(asked)) world = asked;
+		if (isWorld(asked)) chosen = [asked];
 		mounted = true;
 	});
 </script>
@@ -75,56 +95,72 @@
 			</button>
 		</div>
 
-		<!-- Which world's sheets: one pressed at a time. -->
-		<div class="mt-8 flex flex-wrap gap-2" role="group" aria-label={t.app.sheets.worlds}>
+		<!-- Which worlds' sheets: any number pressed at once, or all of them. -->
+		<p class="mt-8 text-lg text-muted">{t.app.sheets.choose}</p>
+		<div class="mt-3 flex flex-wrap gap-2" role="group" aria-label={t.app.sheets.worlds}>
+			<button type="button" class={chip} aria-pressed={everyWorld} onclick={toggleAll}>
+				{#if everyWorld}<Icon name="check" />{/if}{t.app.sheets.all}
+			</button>
 			{#each worlds as option (option.id)}
 				<button
 					type="button"
-					class="min-h-11 rounded-full px-4 font-display text-lg font-semibold ring-1 ring-ink/15 aria-pressed:bg-ink aria-pressed:text-white"
-					aria-pressed={world === option.id}
-					onclick={() => (world = option.id)}
+					class={chip}
+					aria-pressed={chosen.includes(option.id)}
+					onclick={() => toggle(option.id)}
 				>
-					{t.worlds[option.id].name}
+					{#if chosen.includes(option.id)}<Icon name="check" />{/if}{t.worlds[option.id].name}
 				</button>
 			{/each}
 		</div>
 
-		<ul class="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-			{#each species as s (s.id)}
-				<li class="rounded-3xl glass p-3">
-					<div class="overflow-hidden rounded-2xl bg-white shadow-sm [&>svg]:h-auto [&>svg]:w-full">
-						<!-- The app's own drawing, with words from its copy, escaped (sheet.ts). -->
-						{@html svgs[s.id]}
-					</div>
-					<div class="mt-3 flex items-center justify-between gap-3 px-1">
-						<h2 class="text-2xl">{speciesName(data.locale, s.id)}</h2>
-						<div class="flex items-center gap-1">
-							<button
-								type="button"
-								class="grid size-11 place-items-center rounded-full bg-white ring-1 ring-ink/15 disabled:opacity-40"
-								aria-label={t.app.sheets.fewer(speciesName(data.locale, s.id))}
-								disabled={copies[s.id] === 0}
-								onclick={() => (copies[s.id] = Math.max(0, copies[s.id] - 1))}
+		{#each shown as w (w.id)}
+			<section class="mt-10" aria-labelledby={`world-${w.id}`}>
+				<h2 id={`world-${w.id}`} class="text-brand text-3xl sm:text-4xl">{t.worlds[w.id].name}</h2>
+				<ul class="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+					{#each w.species as s (s.id)}
+						<li class="rounded-3xl glass p-3">
+							<div
+								class="overflow-hidden rounded-2xl bg-white shadow-sm [&>svg]:h-auto [&>svg]:w-full"
 							>
-								<Icon name="minus" />
-							</button>
-							<output class="w-8 text-center text-lg font-semibold tabular-nums" aria-live="polite">
-								{copies[s.id]}
-							</output>
-							<button
-								type="button"
-								class="grid size-11 place-items-center rounded-full bg-white ring-1 ring-ink/15 disabled:opacity-40"
-								aria-label={t.app.sheets.more(speciesName(data.locale, s.id))}
-								disabled={copies[s.id] === 30}
-								onclick={() => (copies[s.id] = Math.min(30, copies[s.id] + 1))}
-							>
-								<Icon name="plus" />
-							</button>
-						</div>
-					</div>
-				</li>
-			{/each}
-		</ul>
+								<!-- The app's own drawing, with words from its copy, escaped (sheet.ts). -->
+								{@html svgs[s.id]}
+							</div>
+							<div class="mt-3 flex items-center justify-between gap-3 px-1">
+								<h3 class="text-2xl">{speciesName(data.locale, s.id)}</h3>
+								<div class="flex items-center gap-1">
+									<button
+										type="button"
+										class="grid size-11 place-items-center rounded-full bg-white ring-1 ring-ink/15 disabled:opacity-40"
+										aria-label={t.app.sheets.fewer(speciesName(data.locale, s.id))}
+										disabled={copies[s.id] === 0}
+										onclick={() => (copies[s.id] = Math.max(0, copies[s.id] - 1))}
+									>
+										<Icon name="minus" />
+									</button>
+									<output
+										class="w-8 text-center text-lg font-semibold tabular-nums"
+										aria-live="polite"
+									>
+										{copies[s.id]}
+									</output>
+									<button
+										type="button"
+										class="grid size-11 place-items-center rounded-full bg-white ring-1 ring-ink/15 disabled:opacity-40"
+										aria-label={t.app.sheets.more(speciesName(data.locale, s.id))}
+										disabled={copies[s.id] === 30}
+										onclick={() => (copies[s.id] = Math.min(30, copies[s.id] + 1))}
+									>
+										<Icon name="plus" />
+									</button>
+								</div>
+							</div>
+						</li>
+					{/each}
+				</ul>
+			</section>
+		{:else}
+			<p class="mt-10 text-lg font-semibold">{t.app.sheets.none}</p>
+		{/each}
 	</main>
 </div>
 

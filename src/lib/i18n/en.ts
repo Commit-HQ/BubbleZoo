@@ -336,6 +336,10 @@ export const en = {
 			show: 'Once coloured, a child holds the sheet up to the camera in the round window on the screen, whole and still, until it snaps.',
 			/** The row of worlds, for screen readers. */
 			worlds: 'Worlds',
+			/** Chooses every world at once, or none when they all are. */
+			all: 'All worlds',
+			choose: 'Choose one world or more. The sheets of every chosen world print together.',
+			none: 'Choose at least one world.',
 			print: (count: number) => `Print ${sheets(count)}`,
 			fewer: (species: string) => `${species}: one sheet fewer`,
 			more: (species: string) => `${species}: one sheet more`,

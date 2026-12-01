@@ -313,6 +313,10 @@ export const hr: Messages = {
 				'Ispišite na papir A4, položeno. Crni kvadratići u kutovima su za kameru, pa neka ostanu čisti i vidljivi. Djeca boje unutar obrisa, a ime može napisati i odrasla osoba.',
 			show: 'Kad oboji, dijete pokaže bojanku kameri u okruglom prozorčiću na ekranu, cijelu i mirno, dok ne škljocne.',
 			worlds: 'Svjetovi',
+			all: 'Svi svjetovi',
+			choose:
+				'Odaberite jedan svijet ili više njih. Bojanke svih odabranih svjetova ispisuju se zajedno.',
+			none: 'Odaberite barem jedan svijet.',
 			print: (count: number) => `Ispiši ${sheets(count)}`,
 			fewer: (species: string) => `${species}: jedna bojanka manje`,
 			more: (species: string) => `${species}: jedna bojanka više`,
