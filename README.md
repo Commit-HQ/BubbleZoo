@@ -32,10 +32,11 @@ BubbleZoo is a sister of [BubbleBoard](https://github.com/Commit-HQ/BubbleBoard)
 - ✍️ **The child's name**, as they wrote it, goes along above their creature. Nothing reads it.
 - 🌊 **Never an empty world:** a few creatures coloured by the computer play until the children's own arrive.
 - ☄️ **Something happens now and then**, far off behind the creatures: a shooting star or a comet in space, Santa's sleigh over the snow, a fish jumping out of the pond and a rainbow after the rain, geese and a hot air balloon over the forest, a whale in the sea, and a volcano that erupts. Touch them: the comet leaves stars for the creatures to eat, the sleigh drops a present, and a touched volcano erupts.
+- 🌩️ **Made together.** When the whole group drags across the board, weather comes: a storm with mushrooms after it, a blizzard, a downpour and a rainbow, a meteor storm, a dust storm that uncovers an egg, a whirlpool. When they all tap, the world's wonder happens: fireflies and an owl at night, the northern lights, a frogs' choir, a constellation of a child's creature, the biggest eruption, glowing plankton. One child can't do it alone, and a grown-up sets how many it takes.
 - 🏡 **Room for a whole group.** A world holds 24 children's creatures, spread across the screen, or 12 or 36 for a smaller or bigger screen, and they can be made smaller or bigger. When it's full, the one that has been there longest says goodbye and goes home to its sheet, and showing the sheet again brings it back.
 - 📴 **Works without the internet**, once it has been opened, and installs on boards, tablets, and computers.
 - 🔒 **Nothing is kept or sent.** The camera's picture is looked at on the device, and the creatures live only in the open page.
-- ⚙️ **Settings for grown-ups**, behind an easy sum: the world and whether a sheet opens its own, how many creatures and how big, sounds, the camera, full screen, printing the sheets, and a sheet from a photo.
+- ⚙️ **Settings for grown-ups**, behind an easy sum: the world and whether a sheet opens its own, how many creatures and how big, how many children it takes to make something together, sounds, the camera, full screen, printing the sheets, and a sheet from a photo.
 - 🌍 **Croatian and English**, on the screen and on the sheets.
 
 ## Run it locally
