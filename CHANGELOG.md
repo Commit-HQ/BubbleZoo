@@ -2,6 +2,15 @@
 
 What's new in each version of BubbleZoo, newest first. The version a page was built from is in the footer of the privacy page.
 
+## 0.2.0 (2026-12-06)
+
+Something happens now and then in every world, and the skies are drawn for the screen they're on.
+
+- The sun is round on every screen (it was stretched into an egg), with a soft glow and gentle rays. Clouds drift across the sky, trees, palms and reeds sway and bend in the wind, planets float, the volcano smokes, with lava down its side, and butterflies flutter over Kopački rit.
+- Now and then, far off behind the creatures: shooting stars, a comet and a shower of meteors in space; Santa's sleigh and gusts of snow in winter; fish jumping out of the pond, storks flying over, and rain with a rainbow after it in Kopački rit; gusts of leaves, wild geese and a hot air balloon in the forest; pterosaurs, a brachiosaurus walking by with her baby, and the volcano erupting among the dinosaurs; a whale singing and a school of little fish in the sea. Small things come often, big ones one at a time.
+- Touch them: the comet leaves little stars for the creatures to eat, the sleigh drops a present that pops open with carrots, the rainbow plays its colours as notes, the birds call, the balloon fires its burner, the whale sings and blows bubbles, the school of fish scatters, and a touched volcano erupts.
+- The sheets of several worlds, or of all six, print together in one go.
+
 ## 0.1.0 (2026-11-29)
 
 The first BubbleZoo: six worlds where children's colouring comes alive.
