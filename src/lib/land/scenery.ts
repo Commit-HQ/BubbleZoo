@@ -103,7 +103,8 @@ void main() {
 		float radius = uSun.z * 2.0;
 		float r = length(d) / radius;
 		float edge = 3.0 / (radius * uPixels * 0.5);
-		float on = uSunOn * (1.0 - uDim) * (1.0 - uNight);
+		// The sun has set by a dusk of 0.65, so a night's moon has the sky to itself.
+		float on = uSunOn * (1.0 - uDim) * (1.0 - smoothstep(0.0, 0.65, uNight));
 		float glow = exp(-max(r - 1.0, 0.0) * 1.4) * 0.5 + exp(-r * 0.3) * 0.22;
 		float rays = pow(0.5 + 0.5 * sin(atan(d.y, d.x) * 9.0 + uTime * 0.12), 3.0);
 		rays *= smoothstep(3.6, 1.3, r) * smoothstep(1.0, 1.3, r) * 0.28;

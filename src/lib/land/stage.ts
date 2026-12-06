@@ -732,7 +732,6 @@ export class Stage implements Field, Host {
 		wake();
 		this.renderer.domElement.setPointerCapture?.(event.pointerId);
 		const { x, y } = this.local(event);
-		this.together.tap(x, y, this.screen().width);
 		const hit = this.pick(x, y);
 		const world = this.worldAt(x, y);
 		const finger: Finger = {
@@ -785,6 +784,11 @@ export class Stage implements Field, Host {
 	};
 
 	private up = (event: PointerEvent) => {
+		// A touch that didn't become a drag was a tap, for what the children make together: a drag starts with a
+		// finger going down too, and a group dragging mustn't be counted as tapping.
+		const finger = this.fingers.get(event.pointerId);
+		if (finger && finger.mode !== 'drag')
+			this.together.tap(finger.startX, finger.startY, this.screen().width);
 		this.fingers.delete(event.pointerId);
 	};
 
