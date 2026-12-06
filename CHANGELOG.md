@@ -8,8 +8,9 @@ What the children make together: weather when the whole group drags, the world's
 
 - When the whole group drags across the board, weather comes: a storm in the forest that tears the leaves off the trees and leaves mushrooms behind, a blizzard in winter that piles up snowdrifts, a downpour over Kopački rit and then a rainbow, a meteor storm in space that flies the way the children drag and leaves stardust to eat, a dust storm among the dinosaurs that uncovers an egg, which hatches, and a whirlpool in the sea that carries every creature round and lets them go dizzy.
 - When the whole group taps, the world's wonder happens: fireflies and an owl in the forest at night, the northern lights over the snow, a frogs' choir at dusk in Kopački rit, a constellation of a child's own creature in space, with its name, a stomping quake and the biggest eruption among the dinosaurs, and glowing plankton in the sea at night.
-- One child can't do it alone: it takes children spread along the board. Their touches show it coming, as clouds gather, or a firefly, a star, a frog, a spark or a footprint appears where each tap lands. A grown-up chooses in the settings how many children it takes, or turns it off.
-- Worlds can get dark: grey under a storm's clouds, or night, with stars, a moon, and moonlight on the creatures. The sun sets for the night, and the rain that comes by itself and a storm no longer undo each other's grey.
+- It takes children spread along the board: one child alone can't do it, unless a grown-up made it easy. Their touches show it coming, as clouds gather, or a firefly, a star, a frog, a spark or a footprint appears where each tap lands. A grown-up chooses in the settings how many children it takes, or turns it off.
+- Worlds can get dark: grey under a storm's clouds, or night, with stars and moonlight on the creatures, and a moon in the forest, Kopački rit and the sea. The sun sets for the night, and the rain that comes by itself and a storm don't undo each other's grey.
+- A world's long sounds, the rain's included, fade out when the world closes or the sounds are turned off.
 - The sea no longer piles up its kelp's and rocks' paints each time a slow board lowers its resolution.
 
 ## 0.2.0 (2026-12-06)
