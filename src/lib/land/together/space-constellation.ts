@@ -495,6 +495,8 @@ export class Constellation implements Gathering {
 	hits(x: number, y: number) {
 		const t = this.sky;
 		if (t === undefined || t < SKY.lines || this.parted) return false;
+		// With every wave already running, a touch drops food as anywhere else.
+		if (this.waves.length >= WAVE.most) return false;
 		return this.nearest(x, y) !== undefined;
 	}
 

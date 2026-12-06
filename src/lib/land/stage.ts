@@ -20,6 +20,7 @@ import {
 	pop,
 	pounce,
 	quake,
+	silence,
 	stampede,
 	swoop,
 	tone,
@@ -55,6 +56,8 @@ import { gatherings, quietly } from './together/index.ts';
 const FOV = 40;
 const CAMERA_Z = 14;
 const FOOD_Z = 0.5;
+/** How far a finger may move, in pixels, and still be a tap; further, it's a drag. */
+const TAP_MOVE = 24;
 
 // What the world turns towards as it gets dark (mood.ts): moonlight, the night's fog, hills and water.
 const MOON = new THREE.Color('#7d8fd6');
@@ -302,6 +305,10 @@ export class Stage implements Field, Host {
 
 	get isReady() {
 		return this.ready;
+	}
+
+	rest(seconds: number) {
+		this.happenings.rest(seconds);
 	}
 
 	/** Makes one of the world's happenings happen now, for trying it out (`window.sea.happen('comet')`). */
@@ -749,7 +756,12 @@ export class Stage implements Field, Host {
 		if (hit) {
 			finger.mode = 'creature';
 			hit.critter.react(hit.point, this);
-		} else if (this.together.touch(x, y) || this.happenings.touch(x, y)) {
+		} else if (
+			// A happening going by (the sleigh) first, then what the children made together, then the volcano.
+			this.happenings.touch(x, y, false) ||
+			this.together.touch(x, y) ||
+			this.happenings.touch(x, y)
+		) {
 			finger.mode = 'creature';
 		} else {
 			this.dropFood(world);
@@ -764,7 +776,7 @@ export class Stage implements Field, Host {
 		if (!finger || finger.mode === 'creature') return;
 		const { x, y } = this.local(event);
 		const world = this.worldAt(x, y);
-		if (finger.mode === 'tap' && Math.hypot(x - finger.startX, y - finger.startY) > 24)
+		if (finger.mode === 'tap' && Math.hypot(x - finger.startX, y - finger.startY) > TAP_MOVE)
 			finger.mode = 'drag';
 		if (finger.mode === 'drag') {
 			const delta = world.clone().sub(finger.world);
@@ -776,7 +788,7 @@ export class Stage implements Field, Host {
 			}
 			this.particles.wind.x = THREE.MathUtils.clamp(this.particles.wind.x + delta.x * 1.5, -4, 4);
 			const { width, height } = this.screen();
-			this.together.drag(finger.x, finger.y, x, y, width, height);
+			this.together.drag(finger.x, finger.y, x, y, width, height, finger.startX);
 		}
 		finger.x = x;
 		finger.y = y;
@@ -784,11 +796,14 @@ export class Stage implements Field, Host {
 	};
 
 	private up = (event: PointerEvent) => {
-		// A touch that didn't become a drag was a tap, for what the children make together: a drag starts with a
-		// finger going down too, and a group dragging mustn't be counted as tapping.
+		// A touch that lifts where it went down was a tap, for what the children make together: a drag starts with
+		// a finger going down too, even one that starts on a creature, and a group dragging mustn't count as tapping.
 		const finger = this.fingers.get(event.pointerId);
-		if (finger && finger.mode !== 'drag')
-			this.together.tap(finger.startX, finger.startY, this.screen().width);
+		if (finger && finger.mode !== 'drag') {
+			const { x, y } = this.local(event);
+			if (Math.hypot(x - finger.startX, y - finger.startY) <= TAP_MOVE)
+				this.together.tap(finger.startX, finger.startY, this.screen().width);
+		}
 		this.fingers.delete(event.pointerId);
 	};
 
@@ -909,6 +924,8 @@ export class Stage implements Field, Host {
 		this.disposed = true;
 		cancelAnimationFrame(this.frame);
 		this.resizeObserver.disconnect();
+		// A storm's wind or a choir still sounding ends with its world.
+		silence();
 		this.happenings.dispose();
 		this.together.dispose();
 		this.clouds?.dispose();

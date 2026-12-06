@@ -3,7 +3,7 @@
 // the pentatonic scale, so they fit whatever else is sounding. Play them through the sea's `hear`, which keeps
 // quiet when a grown-up turned the sounds off.
 
-import { audio, noiseFrom, pentatonic, tone } from '#lib/media/sound.ts';
+import { audio, noiseFrom, pentatonic, speaker, tone } from '#lib/media/sound.ts';
 
 /**
  * Water rushing round for `length` seconds: noise through a filter that sweeps up and down as the water goes
@@ -29,7 +29,7 @@ export function swirling(length: number, gain: number, rise = length / 3, fall =
 		volume.gain.exponentialRampToValueAtTime(gain, start + rise);
 		volume.gain.setValueAtTime(gain, start + length - fall);
 		volume.gain.exponentialRampToValueAtTime(0.0001, start + length);
-		source.connect(filter).connect(volume).connect(output.destination);
+		source.connect(filter).connect(volume).connect(speaker(output));
 		for (const node of [source, round]) {
 			node.start(start);
 			node.stop(start + length + 0.05);
@@ -53,7 +53,7 @@ export function bloops(count: number, length: number, gain = 0.05) {
 			volume.gain.setValueAtTime(0.0001, start);
 			volume.gain.exponentialRampToValueAtTime(gain, start + 0.015);
 			volume.gain.exponentialRampToValueAtTime(0.0001, start + 0.12);
-			oscillator.connect(volume).connect(output.destination);
+			oscillator.connect(volume).connect(speaker(output));
 			oscillator.start(start);
 			oscillator.stop(start + 0.14);
 		}

@@ -405,7 +405,6 @@ export class Creature {
 		if (goodbye) this.nameTime = 5;
 	}
 
-	/** A finger's touch: each species reacts in its own way, and the name shows if the child wrote one. */
 	/**
 	 * A finger's touch: its everyday play, a little different each time, or now and then its surprise. Says which
 	 * surprise it is, if it is one, so the sea can play its sound.
@@ -415,6 +414,11 @@ export class Creature {
 		this.touched = tank.time;
 		if (this.action) return undefined;
 		this.nameTime = 4;
+		// Riding a whirlpool, it shows its name and blows a few bubbles; its plays, and its surprise, wait.
+		if (this.ride.hold > 0) {
+			tank.bubbles(this.position, 6, 0.3);
+			return undefined;
+		}
 		if (nextPlay(this.plays, 1) === 'surprise') return this.surprise(tank);
 		const sign = Math.random() < 0.5 ? -1 : 1;
 		const away = tmp.copy(this.position).sub(at).setZ(0);

@@ -62,6 +62,8 @@ export interface Host extends Field {
 	hear(sound: () => void): void;
 	/** Makes one of the happenings happen now, whether or not the world lists it. */
 	happen(kind: HappeningKind): void;
+	/** Lets the volcano rest for `seconds`, as after an eruption, before a touch can make it erupt again. */
+	rest(seconds: number): void;
 }
 
 /** One happening while it's on. */
@@ -1918,7 +1920,7 @@ class Herd implements Act {
 }
 
 /** How long the volcano rests after an eruption, in seconds, before a touch makes it erupt again. */
-const VOLCANO_REST = 8;
+export const VOLCANO_REST = 8;
 
 function make(happening: Happening, host: Host): Act | undefined {
 	switch (happening.kind) {
@@ -1958,6 +1960,8 @@ export class Happenings {
 	private smoke = 0;
 	/** Until when the volcano rests after erupting, so a touch can't keep it erupting. */
 	private rested = 0;
+	/** Until when no gust comes, while the children make something together. */
+	private still = 0;
 
 	constructor(
 		private readonly host: Host,
@@ -1968,7 +1972,9 @@ export class Happenings {
 
 	update(dt: number) {
 		this.time += dt;
-		for (const kind of due(this.schedule, this.time)) this.begin(kind);
+		for (const kind of due(this.schedule, this.time))
+			// A gust would blow against a storm the children made, so none comes while it's on.
+			if (kind !== 'gust' || this.time >= this.still) this.begin(kind);
 		for (let i = this.acts.length - 1; i >= 0; i--)
 			if (!this.acts[i].update(dt)) {
 				if (this.acts[i].kind === 'eruption') this.rested = this.time + VOLCANO_REST;
@@ -2000,9 +2006,18 @@ export class Happenings {
 		});
 	}
 
-	/** Keeps the big happenings away for `seconds` from now, while the children make something together. */
+	/** Lets the volcano rest for `seconds` from now, before a touch can make it erupt again. */
+	rest(seconds: number) {
+		this.rested = Math.max(this.rested, this.time + seconds);
+	}
+
+	/**
+	 * Keeps the big happenings away for `seconds` from now, and gusts too, while the children make something
+	 * together.
+	 */
 	hush(seconds: number) {
 		this.schedule.quiet = Math.max(this.schedule.quiet, this.time + seconds);
+		this.still = Math.max(this.still, this.time + seconds);
 	}
 
 	/** Starts a happening now: its own kind, or, while developing, any kind (`window.sea.happen('comet')`). */
@@ -2019,8 +2034,11 @@ export class Happenings {
 		if (act) this.acts.push(act);
 	}
 
-	/** A touch on the screen: true when a happening took it (then no food falls there). */
-	touch(x: number, y: number) {
+	/**
+	 * A touch on the screen: true when a happening took it (then no food falls there). Without `volcano`, only what's
+	 * going by (the sleigh, a flock) may take it, and the volcano is left for later.
+	 */
+	touch(x: number, y: number, volcano = true) {
 		for (let i = this.acts.length - 1; i >= 0; i--) {
 			const act = this.acts[i];
 			if (act.touch && act.hits?.(x, y)) {
@@ -2029,6 +2047,7 @@ export class Happenings {
 				return true;
 			}
 		}
+		if (!volcano) return false;
 		if (this.onVolcano(x, y) && !this.acts.some((act) => act.kind === 'eruption')) {
 			if (this.time < this.rested) {
 				// Still resting from its last eruption: a puff of smoke and a grumble, and no more.

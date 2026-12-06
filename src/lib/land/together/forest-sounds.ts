@@ -3,7 +3,7 @@
 // waking at dawn. All soft and low, made from the shared sounds' pieces (src/lib/media/sound.ts), and always
 // played through `host.hear`, which keeps them quiet when a grown-up turned the sounds off.
 
-import { audio, pentatonic, swell, thump, tone } from '#lib/media/sound.ts';
+import { audio, pentatonic, speaker, swell, thump, tone } from '#lib/media/sound.ts';
 
 /** Thunder far away: a low, soft roll with a deep thud or two in it, swelling in rather than cracking. */
 export function thunder(gain = 0.07) {
@@ -55,7 +55,7 @@ export function plop(step: number, gain = 0.06) {
 		oscillator.frequency.exponentialRampToValueAtTime(620, start + 0.07);
 		volume.gain.setValueAtTime(gain * 0.5, start);
 		volume.gain.exponentialRampToValueAtTime(0.0001, start + 0.1);
-		oscillator.connect(volume).connect(output.destination);
+		oscillator.connect(volume).connect(speaker(output));
 		oscillator.start(start);
 		oscillator.stop(start + 0.12);
 	} catch {
@@ -101,7 +101,7 @@ export function hoot(gain = 0.07) {
 			envelope.gain.exponentialRampToValueAtTime(gain, when + 0.08);
 			envelope.gain.setValueAtTime(gain, when + length * 0.55);
 			envelope.gain.exponentialRampToValueAtTime(0.0001, when + length);
-			oscillator.connect(envelope).connect(output.destination);
+			oscillator.connect(envelope).connect(speaker(output));
 			for (const source of [oscillator, wobble]) {
 				source.start(when);
 				source.stop(when + length + 0.05);
@@ -141,7 +141,7 @@ export function chirps(gain = 0.03) {
 			volume.gain.setValueAtTime(0.0001, when);
 			volume.gain.exponentialRampToValueAtTime(gain, when + 0.015);
 			volume.gain.exponentialRampToValueAtTime(0.0001, when + 0.1);
-			oscillator.connect(volume).connect(output.destination);
+			oscillator.connect(volume).connect(speaker(output));
 			oscillator.start(when);
 			oscillator.stop(when + 0.12);
 		}

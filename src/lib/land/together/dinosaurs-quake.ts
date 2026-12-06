@@ -22,6 +22,7 @@ import {
 	pixels,
 	ramp,
 	smooth,
+	VOLCANO_REST,
 	type Host
 } from '../happenings.ts';
 import { Kind } from '../particles.ts';
@@ -37,7 +38,8 @@ const BUILT = { opacity: 0.55, size: 3.2, lava: 1 };
 const PRINTS = 40;
 const PRINT_ALPHA = 0.75;
 /** How much a stomp shakes the world (stage.ts: `tremble`), and how soon another stomp may thud. */
-const STOMP = { tremble: 0.3, every: 0.12 };
+/** A stomp's shake, and its thud's loudness, from a lone child's tap to the whole group's; and how often it thuds. */
+const STOMP = { tremble: [0.08, 0.3], gain: [0.03, 0.08], every: 0.12 };
 /** At which levels the volcano grumbles, each louder. */
 const GRUMBLES = [0.35, 0.65, 0.9];
 
@@ -619,6 +621,8 @@ class Blast {
 export class Quake implements Gathering {
 	private readonly glowing: Glow;
 	private prints: THREE.InstancedMesh | undefined;
+	/** One footprint's shape, made once and shared by every print. */
+	private readonly printShape = footprint();
 	private readonly printPaint = new THREE.MeshBasicMaterial({
 		vertexColors: true,
 		transparent: true,
@@ -724,17 +728,20 @@ export class Quake implements Gathering {
 				drag: 3
 			});
 		}
-		this.host.tremble(STOMP.tremble);
+		// A lone child feeding the dinosaurs stomps softly; the whole group shakes the ground.
+		const { tremble, gain } = STOMP;
+		this.host.tremble(tremble[0] + (tremble[1] - tremble[0]) * this.level);
 		if (this.host.time - this.thudded > STOMP.every) {
 			this.thudded = this.host.time;
-			this.host.hear(() => stomp(0.08));
+			const loud = gain[0] + (gain[1] - gain[0]) * this.level;
+			this.host.hear(() => stomp(loud));
 		}
 	}
 
 	/** A footprint pressed into the sand at `at`; the oldest goes when there are too many. */
 	private print(at: THREE.Vector3) {
 		if (!this.prints) {
-			this.prints = new THREE.InstancedMesh(footprint(), this.printPaint, PRINTS);
+			this.prints = new THREE.InstancedMesh(this.printShape, this.printPaint, PRINTS);
 			this.prints.count = 0;
 			this.prints.frustumCulled = false;
 			this.prints.renderOrder = 1;
@@ -769,7 +776,6 @@ export class Quake implements Gathering {
 	private forget() {
 		if (this.prints) {
 			this.prints.removeFromParent();
-			this.prints.geometry.dispose();
 			this.prints.dispose();
 			this.prints = undefined;
 			this.next = 0;
@@ -791,6 +797,8 @@ export class Quake implements Gathering {
 			if (this.fading > 2) this.forget();
 		}
 		if (this.blast?.update(dt)) return true;
+		// Like after any eruption, the volcano rests before a touch can make it erupt again.
+		if (this.blast) this.host.rest(VOLCANO_REST);
 		this.blast?.dispose();
 		this.blast = undefined;
 		this.level = 0;
@@ -810,6 +818,7 @@ export class Quake implements Gathering {
 		this.blast?.dispose();
 		this.blast = undefined;
 		this.calm();
+		this.printShape.dispose();
 		this.printPaint.dispose();
 	}
 }

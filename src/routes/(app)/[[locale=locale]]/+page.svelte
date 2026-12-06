@@ -169,6 +169,10 @@
 		settings = next;
 		if (next.world !== before.world) keptWorld = next.world;
 		saveSettings({ ...next, world: keptWorld });
+		// Turned off, the sounds already playing stop too, a storm's wind with the rest.
+		// The sounds load with the world, so they're there already when there's anything to stop.
+		if (before.sounds && !next.sounds)
+			void import('#lib/media/sound.ts').then(({ silence }) => silence());
 		if (scene) {
 			scene.sound = next.sounds;
 			scene.room = next.room;

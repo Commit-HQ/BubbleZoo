@@ -24,6 +24,35 @@ export function audio(): AudioContext {
 	return context;
 }
 
+let outlet: GainNode | undefined;
+
+/**
+ * Where every sound plays: a gain in front of the speakers, which `silence` fades out, so a world's long sounds (a
+ * storm's wind, a choir) end with the world rather than carrying on over the next one.
+ */
+export function speaker(output: AudioContext): AudioNode {
+	if (!outlet || outlet.context !== output) {
+		outlet = output.createGain();
+		outlet.connect(output.destination);
+	}
+	return outlet;
+}
+
+/** Fades out every sound playing now, as a world closes or a grown-up turns the sounds off; later ones play. */
+export function silence() {
+	const fading = outlet;
+	if (!fading) return;
+	outlet = undefined;
+	try {
+		const now = fading.context.currentTime;
+		fading.gain.setValueAtTime(fading.gain.value, now);
+		fading.gain.linearRampToValueAtTime(0, now + 0.25);
+		setTimeout(() => fading.disconnect(), 400);
+	} catch {
+		fading.disconnect();
+	}
+}
+
 /** Wakes the sound during a touch, so it can play later without one. */
 export function wake() {
 	try {
@@ -65,7 +94,7 @@ export function tone(
 	const start = when || output.currentTime;
 	const { attack, decay, partial } = instruments[instrument];
 	const volume = output.createGain();
-	volume.connect(output.destination);
+	volume.connect(speaker(output));
 	volume.gain.setValueAtTime(0.0001, start);
 	volume.gain.exponentialRampToValueAtTime(gain, start + attack);
 	volume.gain.exponentialRampToValueAtTime(0.0001, start + attack + decay);
@@ -101,7 +130,7 @@ export function click() {
 		const volume = output.createGain();
 		volume.gain.setValueAtTime(0.3, start);
 		volume.gain.exponentialRampToValueAtTime(0.0001, start + 0.06);
-		source.connect(filter).connect(volume).connect(output.destination);
+		source.connect(filter).connect(volume).connect(speaker(output));
 		source.start(start);
 		source.stop(start + 0.08);
 	} catch {
@@ -120,7 +149,7 @@ export function pop() {
 		oscillator.frequency.exponentialRampToValueAtTime(1400, start + 0.06);
 		volume.gain.setValueAtTime(0.25, start);
 		volume.gain.exponentialRampToValueAtTime(0.0001, start + 0.09);
-		oscillator.connect(volume).connect(output.destination);
+		oscillator.connect(volume).connect(speaker(output));
 		oscillator.start(start);
 		oscillator.stop(start + 0.1);
 	} catch {
@@ -150,7 +179,7 @@ export function growl(when = 0) {
 		volume.gain.setValueAtTime(0.0001, start);
 		volume.gain.exponentialRampToValueAtTime(0.3, start + 0.08);
 		volume.gain.exponentialRampToValueAtTime(0.0001, start + 1.0);
-		oscillator.connect(filter).connect(volume).connect(output.destination);
+		oscillator.connect(filter).connect(volume).connect(speaker(output));
 		for (const source of [oscillator, wobble]) {
 			source.start(start);
 			source.stop(start + 1.05);
@@ -172,7 +201,7 @@ export function boing() {
 		const volume = output.createGain();
 		volume.gain.setValueAtTime(0.2, start);
 		volume.gain.exponentialRampToValueAtTime(0.0001, start + 0.25);
-		oscillator.connect(volume).connect(output.destination);
+		oscillator.connect(volume).connect(speaker(output));
 		oscillator.start(start);
 		oscillator.stop(start + 0.26);
 	} catch {
@@ -195,7 +224,7 @@ export function knock() {
 			const volume = output.createGain();
 			volume.gain.setValueAtTime(gain, start);
 			volume.gain.exponentialRampToValueAtTime(0.0001, start + decay);
-			oscillator.connect(volume).connect(output.destination);
+			oscillator.connect(volume).connect(speaker(output));
 			oscillator.start(start);
 			oscillator.stop(start + decay + 0.02);
 		}
@@ -236,7 +265,7 @@ export function buzz(length = 1.8) {
 		volume.gain.exponentialRampToValueAtTime(0.09, start + 0.08);
 		volume.gain.setValueAtTime(0.09, start + length - 0.15);
 		volume.gain.exponentialRampToValueAtTime(0.0001, start + length);
-		oscillator.connect(filter).connect(volume).connect(output.destination);
+		oscillator.connect(filter).connect(volume).connect(speaker(output));
 		for (const source of [oscillator, wobble]) {
 			source.start(start);
 			source.stop(start + length + 0.05);
@@ -249,7 +278,7 @@ export function buzz(length = 1.8) {
 		smack.gain.setValueAtTime(0.0001, start);
 		smack.gain.setValueAtTime(0.22, at);
 		smack.gain.exponentialRampToValueAtTime(0.0001, at + 0.07);
-		kiss.connect(smack).connect(output.destination);
+		kiss.connect(smack).connect(speaker(output));
 		kiss.start(at);
 		kiss.stop(at + 0.08);
 	} catch {
@@ -292,7 +321,7 @@ export function whoosh(
 	volume.gain.setValueAtTime(0.0001, start);
 	volume.gain.exponentialRampToValueAtTime(gain, start + Math.min(0.08, length / 3));
 	volume.gain.exponentialRampToValueAtTime(0.0001, start + length);
-	source.connect(filter).connect(volume).connect(output.destination);
+	source.connect(filter).connect(volume).connect(speaker(output));
 	source.start(start);
 	source.stop(start + length + 0.02);
 }
@@ -310,7 +339,7 @@ export function thump(
 	const volume = output.createGain();
 	volume.gain.setValueAtTime(gain, start);
 	volume.gain.exponentialRampToValueAtTime(0.0001, start + length);
-	oscillator.connect(volume).connect(output.destination);
+	oscillator.connect(volume).connect(speaker(output));
 	oscillator.start(start);
 	oscillator.stop(start + length + 0.02);
 }
@@ -334,7 +363,7 @@ export function liftOff() {
 		volume.gain.setValueAtTime(0.0001, start + 0.55);
 		volume.gain.exponentialRampToValueAtTime(0.08, start + 0.7);
 		volume.gain.exponentialRampToValueAtTime(0.0001, start + 2.6);
-		oscillator.connect(volume).connect(output.destination);
+		oscillator.connect(volume).connect(speaker(output));
 		oscillator.start(start + 0.55);
 		oscillator.stop(start + 2.65);
 	} catch {
@@ -356,7 +385,7 @@ export function whee() {
 		volume.gain.exponentialRampToValueAtTime(0.13, start + 0.06);
 		volume.gain.setValueAtTime(0.13, start + 1.5);
 		volume.gain.exponentialRampToValueAtTime(0.0001, start + 1.95);
-		oscillator.connect(volume).connect(output.destination);
+		oscillator.connect(volume).connect(speaker(output));
 		oscillator.start(start);
 		oscillator.stop(start + 2);
 		whoosh(output, start + 0.35, 1.6, { type: 'highpass', from: 4000, to: 1800, gain: 0.05 });
@@ -379,7 +408,7 @@ export function pounce() {
 		volume.gain.setValueAtTime(0.0001, start + 0.55);
 		volume.gain.exponentialRampToValueAtTime(0.14, start + 0.6);
 		volume.gain.exponentialRampToValueAtTime(0.0001, start + 1.15);
-		spring.connect(volume).connect(output.destination);
+		spring.connect(volume).connect(speaker(output));
 		spring.start(start + 0.55);
 		spring.stop(start + 1.2);
 		thump(output, 1.15, { frequency: 140, gain: 0.32, length: 0.18 });
@@ -391,7 +420,7 @@ export function pounce() {
 		popped.gain.setValueAtTime(0.0001, start);
 		popped.gain.setValueAtTime(0.22, start + 1.95);
 		popped.gain.exponentialRampToValueAtTime(0.0001, start + 2.04);
-		out.connect(popped).connect(output.destination);
+		out.connect(popped).connect(speaker(output));
 		out.start(start + 1.95);
 		out.stop(start + 2.06);
 	} catch {
@@ -465,7 +494,7 @@ export function boings(hops = 4, every = 0.6) {
 			const volume = output.createGain();
 			volume.gain.setValueAtTime(0.17, start);
 			volume.gain.exponentialRampToValueAtTime(0.0001, start + 0.28);
-			oscillator.connect(volume).connect(output.destination);
+			oscillator.connect(volume).connect(speaker(output));
 			oscillator.start(start);
 			oscillator.stop(start + 0.3);
 		}
@@ -497,7 +526,7 @@ export function whirl() {
 		volume.gain.exponentialRampToValueAtTime(0.1, start + 0.15);
 		volume.gain.setValueAtTime(0.1, start + 2.3);
 		volume.gain.exponentialRampToValueAtTime(0.0001, start + 2.75);
-		oscillator.connect(volume).connect(output.destination);
+		oscillator.connect(volume).connect(speaker(output));
 		for (const source of [oscillator, wobble]) {
 			source.start(start);
 			source.stop(start + 2.8);
@@ -587,7 +616,7 @@ export function swell(
 	volume.gain.exponentialRampToValueAtTime(gain, start + rise);
 	volume.gain.setValueAtTime(gain, start + length - fall);
 	volume.gain.exponentialRampToValueAtTime(0.0001, start + length);
-	source.connect(filter).connect(volume).connect(output.destination);
+	source.connect(filter).connect(volume).connect(speaker(output));
 	source.start(start);
 	source.stop(start + length + 0.02);
 }
@@ -627,7 +656,7 @@ export function jingle(length = 6, gain = 0.05) {
 		bus.gain.exponentialRampToValueAtTime(1, start + Math.min(1.5, length / 3));
 		bus.gain.setValueAtTime(1, start + length * 0.65);
 		bus.gain.exponentialRampToValueAtTime(0.0001, start + length);
-		bus.connect(output.destination);
+		bus.connect(speaker(output));
 		for (let at = 0; at < length; at += 0.27)
 			for (let k = 0; k < 2; k++)
 				tinkle(
@@ -650,7 +679,7 @@ export function whaleSong(gain = 0.08) {
 		const filter = output.createBiquadFilter();
 		filter.type = 'lowpass';
 		filter.frequency.value = 1100;
-		filter.connect(output.destination);
+		filter.connect(speaker(output));
 		const calls: [number, number, [number, number][]][] = [
 			[
 				0,
@@ -740,7 +769,7 @@ export function splash(out: boolean, gain = 0.1) {
 		const volume = output.createGain();
 		volume.gain.setValueAtTime(gain, start);
 		volume.gain.exponentialRampToValueAtTime(0.0001, start + 0.1);
-		oscillator.connect(volume).connect(output.destination);
+		oscillator.connect(volume).connect(speaker(output));
 		oscillator.start(start);
 		oscillator.stop(start + 0.12);
 		if (!out)
@@ -768,7 +797,7 @@ export function clatter(times = 2, gain = 0.12) {
 				const volume = output.createGain();
 				volume.gain.setValueAtTime(gain * (1 - i / 16), when);
 				volume.gain.exponentialRampToValueAtTime(0.0001, when + 0.025);
-				oscillator.connect(volume).connect(output.destination);
+				oscillator.connect(volume).connect(speaker(output));
 				oscillator.start(when);
 				oscillator.stop(when + 0.03);
 			}
@@ -798,7 +827,7 @@ export function honk(times = 3, gain = 0.07) {
 			volume.gain.setValueAtTime(0.0001, when);
 			volume.gain.exponentialRampToValueAtTime(gain, when + 0.02);
 			volume.gain.exponentialRampToValueAtTime(0.0001, when + 0.22);
-			oscillator.connect(filter).connect(volume).connect(output.destination);
+			oscillator.connect(filter).connect(volume).connect(speaker(output));
 			oscillator.start(when);
 			oscillator.stop(when + 0.24);
 		}
@@ -823,7 +852,7 @@ export function screech(times = 2, gain = 0.06) {
 			volume.gain.setValueAtTime(0.0001, when);
 			volume.gain.exponentialRampToValueAtTime(gain, when + 0.03);
 			volume.gain.exponentialRampToValueAtTime(0.0001, when + 0.4);
-			oscillator.connect(volume).connect(output.destination);
+			oscillator.connect(volume).connect(speaker(output));
 			oscillator.start(when);
 			oscillator.stop(when + 0.42);
 		}
@@ -899,7 +928,7 @@ export function call(gain = 0.12) {
 			envelope.gain.setValueAtTime(0.0001, when);
 			envelope.gain.exponentialRampToValueAtTime(volume, when + 0.15);
 			envelope.gain.exponentialRampToValueAtTime(0.0001, when + length);
-			oscillator.connect(filter).connect(envelope).connect(output.destination);
+			oscillator.connect(filter).connect(envelope).connect(speaker(output));
 			oscillator.start(when);
 			oscillator.stop(when + length + 0.05);
 		}

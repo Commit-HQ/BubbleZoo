@@ -34,7 +34,8 @@ const STORM = { rise: 2, drop: 12.5, calm: 16, settled: 17.5 };
 /** How fast the dust's front comes across the screen at the start, in seconds. */
 const FRONT = 1.6;
 /** The dust clouds rolling across: how many behind the creatures and low in front, how deep, and how fast. */
-const CLOUDS = { back: 14, front: 4, z: [-4.2, 3], speed: [6, 9] };
+// The back clouds roll behind the farthest creatures (critter.ts: DEPTH), so none is veiled for long.
+const CLOUDS = { back: 14, front: 4, z: [-6.2, 3], speed: [6, 9] };
 /** How much more the palms and ferns bend in the storm than in a finger's wind. */
 const BEND = 1.5;
 /** How hard the storm pushes the creatures along, walkers and flyers. */
@@ -433,6 +434,8 @@ class Storm {
 
 export class DustStorm implements Gathering {
 	private level = 0;
+	/** Whether the gathering has the world hazy now, so it's cleared however the gathering stops. */
+	private dimmed = false;
 	/** The way the wind blows, 1 to the right: the way the children dragged most. */
 	private way = Math.random() < 0.5 ? -1 : 1;
 	private veil: THREE.Mesh | undefined;
@@ -458,7 +461,11 @@ export class DustStorm implements Gathering {
 	gather(dt: number, level: number) {
 		this.level = level;
 		// Nothing at all until the group starts, and once it has all died away.
-		if (level <= 0 && !this.veil && !this.whirls.length) return;
+		if (level <= 0 && !this.veil && !this.whirls.length) {
+			if (this.dimmed) this.host.mood.clear(MOOD);
+			this.dimmed = false;
+			return;
+		}
 		this.time += dt;
 		const { particles, mood } = this.host;
 		if (Math.abs(particles.wind.x) > 0.4) this.way = Math.sign(particles.wind.x);
@@ -471,6 +478,7 @@ export class DustStorm implements Gathering {
 		// The sky goes hazy, ochre and grey.
 		if (level > 0) mood.set(MOOD, { dim: DIM.gather * level });
 		else mood.clear(MOOD);
+		this.dimmed = level > 0;
 		this.hazy(HAZE.gather * smooth(level * 1.3));
 
 		// Dust rises off the ground in swirls, more and more.

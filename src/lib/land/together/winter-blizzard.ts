@@ -48,6 +48,8 @@ const PUSH_FADE = 1.8;
 const BUFFET = 1.4;
 /** Flakes in the swirl that blows up behind a dragging finger. */
 const SWIRL = 6;
+/** The least time between two swirls, in seconds, so a whole group dragging doesn't flood the snow. */
+const SWIRL_EVERY = 0.06;
 /** A soft rush of wind now and then while it gathers, above this level, every this many seconds. */
 const BREEZE = { from: 0.4, every: 4.5 };
 
@@ -178,6 +180,8 @@ export class Blizzard implements Gathering {
 	private from = 0;
 	private flakes = 0;
 	private breeze = 0;
+	/** When the last swirl blew up behind a finger, in the world's seconds. */
+	private swirled = -1;
 	private startles: { at: number; critter: Critter }[] = [];
 	private shivers = new WeakMap<Critter, number>();
 
@@ -209,8 +213,10 @@ export class Blizzard implements Gathering {
 		this.blow(dt, GATHERED * level, GATHER_DIM * level);
 	}
 
-	/** A finger dragging: a little swirl of snow blows up behind it. */
+	/** A finger dragging: a little swirl of snow blows up behind it, a few a second at most however many drag. */
 	touched(x: number, y: number) {
+		if (this.host.time - this.swirled < SWIRL_EVERY) return;
+		this.swirled = this.host.time;
 		const at = this.host.worldAt(x, y);
 		at.y = Math.max(at.y, GROUND + 0.15);
 		for (let i = 0; i < SWIRL; i++)

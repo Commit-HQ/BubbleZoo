@@ -22,6 +22,8 @@ import { Kind } from '../particles.ts';
 import { hoot } from './forest-sounds.ts';
 import { trees } from './forest-trees.ts';
 
+/** Seconds between hoots a touch can bring, so they never pile up when many children touch the owl. */
+const OWL_TOUCH = 1.3;
 /** How tall the owl is in its own units, from its feet to the tips of its tufts. */
 const TALL = 1.32;
 /** How tall it is on the screen, as a share of the screen's height, and at most of its tree's. */
@@ -640,7 +642,8 @@ export class Owl {
 
 	/** A child touched it: it hoots, flaps its wings and turns its head to look, with a few hearts. */
 	touch() {
-		if (this.touched < 0.6) return;
+		// A hoot at a time, however many children touch it.
+		if (this.touched < OWL_TOUCH) return;
 		this.touched = 0;
 		this.call(0.11);
 		this.flapping = 1.4;

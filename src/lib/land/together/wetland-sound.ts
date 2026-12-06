@@ -3,7 +3,7 @@
 // into the pond and thunder rolling softly far off. Made from tones and noise like the app's other sounds
 // (src/lib/media/sound.ts), and always played through the world's `hear`, so the grown-up's sound switch holds.
 
-import { audio, pentatonic, swell, thump } from '#lib/media/sound.ts';
+import { audio, pentatonic, speaker, swell, thump } from '#lib/media/sound.ts';
 
 /** The frogs' lowest note, step 0 (middle C): their notes are the xylophone's, so they fit with everything. */
 const FROG_BASE = 261.63;
@@ -58,7 +58,7 @@ export function croak(
 			if (long) volume.gain.setValueAtTime(gain, from + held * 0.55);
 			volume.gain.exponentialRampToValueAtTime(0.0001, from + held);
 		}
-		oscillator.connect(shaken).connect(filter).connect(volume).connect(output.destination);
+		oscillator.connect(shaken).connect(filter).connect(volume).connect(speaker(output));
 		for (const source of [oscillator, burr]) {
 			source.start(start);
 			source.stop(end + 0.05);
@@ -126,7 +126,7 @@ export function downpour(length: number, gain = 0.06) {
 			volume.gain.setValueAtTime(0.0001, when);
 			volume.gain.exponentialRampToValueAtTime(gain * 0.4, when + 0.005);
 			volume.gain.exponentialRampToValueAtTime(0.0001, when + 0.06);
-			oscillator.connect(volume).connect(output.destination);
+			oscillator.connect(volume).connect(speaker(output));
 			oscillator.start(when);
 			oscillator.stop(when + 0.07);
 		}

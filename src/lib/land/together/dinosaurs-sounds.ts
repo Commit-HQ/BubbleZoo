@@ -3,7 +3,7 @@
 // soft and low, so nothing startles a room: no bangs, and the highest sounds are a baby's squeaks. Play them
 // through `host.hear`, which keeps them quiet when a grown-up turned the sounds off.
 
-import { audio, pentatonic, swell, thump, tone, whoosh } from '#lib/media/sound.ts';
+import { audio, pentatonic, speaker, swell, thump, tone, whoosh } from '#lib/media/sound.ts';
 
 /** The dust storm's wind, swelling in, blowing for `length` seconds and dying away, with a whistle over it. */
 export function duststorm(length: number, gain = 0.07) {
@@ -133,7 +133,7 @@ export function squeak(gain = 0.06) {
 			volume.gain.setValueAtTime(0.0001, when);
 			volume.gain.exponentialRampToValueAtTime(gain, when + 0.02);
 			volume.gain.exponentialRampToValueAtTime(0.0001, when + 0.16);
-			oscillator.connect(volume).connect(output.destination);
+			oscillator.connect(volume).connect(speaker(output));
 			oscillator.start(when);
 			oscillator.stop(when + 0.18);
 		}

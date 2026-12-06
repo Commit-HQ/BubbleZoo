@@ -1,8 +1,8 @@
 // What the children make together: when the whole group drags across the board, weather comes (a storm, a
 // blizzard, a whirlpool), and when the whole group taps, the world's own wonder happens (fireflies and an owl,
 // the northern lights, a frogs' choir, a constellation). One child can't do it alone: the board is counted in
-// strips side by side, each strip can only get so busy, and it takes several busy strips at once, so it takes
-// children spread along the board. Counted over a few seconds, not only fingers down at the same moment, so a
+// strips side by side, each strip can only get so busy, a finger's drag counts only in the strip it went down
+// in, and it takes several busy strips at once, so it takes children spread along the board. Counted over a few seconds, not only fingers down at the same moment, so a
 // board that sees two or three fingers at once works too. The group sees it coming (clouds gather, fireflies
 // light up where they tap), it bursts when they're enough, and then that gesture rests a while, so it stays a
 // treat. A grown-up sets how many children it takes, or turns it off (docs/decisions.md#made-together).
@@ -29,9 +29,10 @@ export const HALF_LIFE = 2.5;
 
 /**
  * How much makes a strip as busy as it counts: taps, or how far fingers dragged there, in screen heights. A child
- * tapping fast or scribbling hard keeps about one strip full.
+ * tapping three times a second or scribbling hard keeps about one strip full, and one child drumming with both
+ * hands across three strips would have to keep up more than seven taps a second.
  */
-export const FULL: Record<Gesture, number> = { tap: 4, drag: 2 };
+export const FULL: Record<Gesture, number> = { tap: 9, drag: 2 };
 
 /** How many full strips' worth fill the measure, for each choice: a few children, about half a group, all. */
 export const NEEDED: Record<Exclude<Sensitivity, 'off'>, number> = {
@@ -43,6 +44,18 @@ export const NEEDED: Record<Exclude<Sensitivity, 'off'>, number> = {
 /** How fast the level the world shows follows the group, a share a second: slowly up, so it builds, and down. */
 export const RISE = 0.3;
 export const FALL = 0.12;
+
+/**
+ * How far the group must have got before the world shows it, so one child feeding the creatures doesn't darken the
+ * world: the world sees 0 up to here, and 1 when it bursts. A tap's own piece (a firefly) shows from the first tap.
+ */
+export const QUIET = 0.25;
+
+/** How fast the other gesture's build-up fades while one bursts, a share a second. */
+export const YIELD = 0.35;
+
+/** The level a world shows for how far the group has got. */
+export const shown = (level: number) => Math.max(0, (level - QUIET) / (1 - QUIET));
 
 /** After a burst, the seconds before the same gesture can gather again, and before the other one can. */
 export const REST = { same: 60, other: 15 };
@@ -163,11 +176,15 @@ export class Together {
 		this.gatherings.tap.touched?.(x, y);
 	}
 
-	/** A finger dragged from (x0, y0) to (x1, y1), on a screen `width` by `height` pixels. */
-	drag(x0: number, y0: number, x1: number, y1: number, width: number, height: number) {
+	/**
+	 * A finger dragged from (x0, y0) to (x1, y1), on a screen `width` by `height` pixels, having gone down at `down`
+	 * across. It counts in that strip however far it goes, so one child sweeping along the board fills one strip,
+	 * not all those it crosses.
+	 */
+	drag(x0: number, y0: number, x1: number, y1: number, width: number, height: number, down = x0) {
 		if (!this.counting('drag')) return;
 		const distance = Math.hypot(x1 - x0, y1 - y0);
-		this.measure.add('drag', (x0 + x1) / 2 / width, distance / height);
+		this.measure.add('drag', down / width, distance / height);
 		this.dragged += distance;
 		if (this.dragged < DRAG_STEP) return;
 		this.dragged = 0;
@@ -179,8 +196,12 @@ export class Together {
 		this.measure.cool(dt);
 		if (this.bursting) {
 			this.hush(2);
-			for (const gesture of GESTURES)
-				if (gesture !== this.bursting) this.gatherings[gesture].gather(dt, 0);
+			// The other gesture's build-up fades away rather than vanishing at once.
+			for (const gesture of GESTURES) {
+				if (gesture === this.bursting) continue;
+				this.level[gesture] = Math.max(0, this.level[gesture] - YIELD * dt);
+				this.gatherings[gesture].gather(dt, shown(this.level[gesture]));
+			}
 			if (this.gatherings[this.bursting].update(dt)) return;
 			this.end(this.bursting);
 			return;
@@ -197,15 +218,17 @@ export class Together {
 				return;
 			}
 		}
-		for (const gesture of GESTURES) this.gatherings[gesture].gather(dt, this.level[gesture]);
+		for (const gesture of GESTURES) this.gatherings[gesture].gather(dt, shown(this.level[gesture]));
 	}
 
-	/** Bursts a gesture now: when the group filled it, or, while developing, at once (`sea.together.burst('tap')`). */
+	/**
+	 * Bursts a gesture now: when the group filled it, or, while developing, at once (`sea.together.burst('tap')`),
+	 * unless one is bursting already.
+	 */
 	burst(gesture: Gesture) {
-		if (this.bursting) this.end(this.bursting);
+		if (this.bursting) return;
 		delete this.held[gesture];
-		this.level.drag = 0;
-		this.level.tap = 0;
+		this.level[gesture] = 0;
 		this.measure.clear();
 		this.bursting = gesture;
 		this.hush(2);
@@ -224,7 +247,10 @@ export class Together {
 		this.hush(AFTER);
 	}
 
-	/** Holds a gesture's level while developing, or lets it go with none (`sea.together.hold('drag', 0.6)`). */
+	/**
+	 * Holds a gesture's level while developing, or lets it go with none (`sea.together.hold('drag', 0.6)`). It's the
+	 * group's level: the world shows it from QUIET on.
+	 */
 	hold(gesture: Gesture, level?: number) {
 		if (level === undefined) delete this.held[gesture];
 		else {

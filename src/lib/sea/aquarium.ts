@@ -11,6 +11,7 @@ import {
 	magic,
 	pentatonic,
 	pop,
+	silence,
 	swoop,
 	tone,
 	twinkle,
@@ -32,6 +33,8 @@ import { SURFACE, water } from './water.ts';
 const FOV = 40;
 const CAMERA_Z = 14;
 const FOOD_Z = 0.5;
+/** How far a finger may move, in pixels, and still be a tap; further, it's a drag. */
+const TAP_MOVE = 24;
 
 /** The sound of each surprise a sea creature can play (creature.ts). */
 const SURPRISE_SOUNDS: Record<string, () => void> = {
@@ -442,7 +445,7 @@ export class Aquarium implements Tank, Host {
 			// A surprise has a sound of its own; an everyday play, a bubble's pop.
 			const surprise = hit.creature.react(hit.point, this);
 			if (this.sound) this.safe(surprise ? SURPRISE_SOUNDS[surprise] : pop);
-		} else if (this.together.touch(x, y) || this.happenings.touch(x, y)) {
+		} else if (this.happenings.touch(x, y) || this.together.touch(x, y)) {
 			finger.mode = 'creature';
 		} else {
 			this.dropFood(world);
@@ -458,7 +461,7 @@ export class Aquarium implements Tank, Host {
 		if (!finger || finger.mode === 'creature') return;
 		const { x, y } = this.local(event);
 		const world = this.worldAt(x, y);
-		if (finger.mode === 'water' && Math.hypot(x - finger.startX, y - finger.startY) > 24)
+		if (finger.mode === 'water' && Math.hypot(x - finger.startX, y - finger.startY) > TAP_MOVE)
 			finger.mode = 'drag';
 		if (finger.mode === 'drag') {
 			const delta = world.clone().sub(finger.world);
@@ -473,7 +476,7 @@ export class Aquarium implements Tank, Host {
 			this.ocean.current.x = THREE.MathUtils.clamp(this.ocean.current.x + delta.x * 0.8, -1.5, 1.5);
 			this.ocean.current.y = world.x;
 			const { width, height } = this.screen();
-			this.together.drag(finger.x, finger.y, x, y, width, height);
+			this.together.drag(finger.x, finger.y, x, y, width, height, finger.startX);
 		}
 		finger.x = x;
 		finger.y = y;
@@ -481,11 +484,14 @@ export class Aquarium implements Tank, Host {
 	};
 
 	private up = (event: PointerEvent) => {
-		// A touch that didn't become a drag was a tap, for what the children make together: a drag starts with a
-		// finger going down too, and a group dragging mustn't be counted as tapping.
+		// A touch that lifts where it went down was a tap, for what the children make together: a drag starts with
+		// a finger going down too, even one that starts on a creature, and a group dragging mustn't count as tapping.
 		const finger = this.fingers.get(event.pointerId);
-		if (finger && finger.mode !== 'drag')
-			this.together.tap(finger.startX, finger.startY, this.screen().width);
+		if (finger && finger.mode !== 'drag') {
+			const { x, y } = this.local(event);
+			if (Math.hypot(x - finger.startX, y - finger.startY) <= TAP_MOVE)
+				this.together.tap(finger.startX, finger.startY, this.screen().width);
+		}
 		this.fingers.delete(event.pointerId);
 	};
 
@@ -591,6 +597,8 @@ export class Aquarium implements Tank, Host {
 		this.resizeObserver.disconnect();
 		for (const creature of this.creatures) creature.dispose();
 		for (const shape of this.shapes.values()) shape.geometry.dispose();
+		// The whirlpool's rush or the night's lullaby still sounding ends with the sea.
+		silence();
 		this.happenings.dispose();
 		this.together.dispose();
 		this.ocean.dispose();

@@ -3,7 +3,7 @@
 // (src/lib/media/sound.ts), soft, so they never startle a room; always played through `host.hear`, which keeps
 // them quiet when a grown-up turned the sounds off.
 
-import { audio, noiseFrom, pentatonic, swell, tone } from '#lib/media/sound.ts';
+import { audio, noiseFrom, pentatonic, speaker, swell, tone } from '#lib/media/sound.ts';
 
 /**
  * A blizzard's wind for `length` seconds: a soft rushing, and over it a gentle howl, a narrow band of noise that
@@ -43,7 +43,7 @@ export function howl(length = 20, gain = 0.05) {
 			at += 1.4 + Math.random() * 1.3;
 		}
 		volume.gain.linearRampToValueAtTime(0.0001, start + length);
-		source.connect(filter).connect(volume).connect(output.destination);
+		source.connect(filter).connect(volume).connect(speaker(output));
 		source.start(start);
 		source.stop(start + length + 0.05);
 	} catch {
@@ -85,7 +85,7 @@ export function lights(length = 18, gain = 0.07) {
 		volume.gain.exponentialRampToValueAtTime(gain * 0.32, start + 3);
 		volume.gain.setValueAtTime(gain * 0.32, start + length - 5);
 		volume.gain.exponentialRampToValueAtTime(0.0001, start + length);
-		filter.connect(volume).connect(output.destination);
+		filter.connect(volume).connect(speaker(output));
 		for (const [step, detune] of [
 			[0, -4],
 			[2, 3],

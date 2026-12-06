@@ -91,8 +91,8 @@ const DUST = {
 	/** How much of the screen's height their paths keep to, around the middle, where the creatures are. */
 	middle: 0.55,
 	/** Seconds between drops of stardust, and how many pieces of food in each. */
-	drop: 0.75,
-	food: 2,
+	drop: 1,
+	food: 1,
 	/** The creatures' heights, which the stardust keeps to. */
 	band: 3.2,
 	colours: ['#ffe066', '#fff3a0', '#ffd166']
