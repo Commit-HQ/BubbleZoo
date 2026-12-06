@@ -80,7 +80,7 @@ export class Aquarium implements Tank, Host {
 	private roomClock = 0;
 	/** The drawing each child's creature came from, to bring it back when the sea opens again. */
 	private readonly drawings = new Map<Creature, Drawing>();
-	private readonly ocean = new Ocean();
+	readonly ocean = new Ocean();
 	readonly effects = new Effects(water);
 	private readonly happenings: Happenings;
 	/** What the children make together: the sea's weather when they all drag, its wonder when they all tap. */
@@ -201,6 +201,11 @@ export class Aquarium implements Tank, Host {
 
 	hear(sound: () => void) {
 		if (this.sound) this.safe(sound);
+	}
+
+	/** Where each finger on the screen is now, in the water: for the glowing plankton's trails. */
+	fingertips() {
+		return [...this.fingers.values()].map((finger) => ({ id: finger.id, at: finger.world }));
 	}
 
 	/** Half the width of the visible sea at depth z. */
@@ -418,7 +423,6 @@ export class Aquarium implements Tank, Host {
 		}
 		this.renderer.domElement.setPointerCapture?.(event.pointerId);
 		const { x, y } = this.local(event);
-		this.together.tap(x, y, this.screen().width);
 		const hit = this.pick(x, y);
 		const world = this.worldAt(x, y);
 		const finger: Finger = {
@@ -477,6 +481,11 @@ export class Aquarium implements Tank, Host {
 	};
 
 	private up = (event: PointerEvent) => {
+		// A touch that didn't become a drag was a tap, for what the children make together: a drag starts with a
+		// finger going down too, and a group dragging mustn't be counted as tapping.
+		const finger = this.fingers.get(event.pointerId);
+		if (finger && finger.mode !== 'drag')
+			this.together.tap(finger.startX, finger.startY, this.screen().width);
 		this.fingers.delete(event.pointerId);
 	};
 

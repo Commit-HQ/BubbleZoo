@@ -96,7 +96,11 @@ void main() {
 	}
 	alpha *= vAlpha;
 	if (alpha < 0.01) discard;
-	gl_FragColor = vec4(underwater(colour, vWorld, 0.5), alpha);
+	vec3 seen = underwater(colour, vWorld, 0.5);
+	// At night stars, hearts, food and rings stay bright; bubbles and ink darken with the water.
+	bool dark = vKind < 0.5 || abs(vKind - 3.0) < 0.5;
+	if (!dark) seen = mix(seen, colour, nightAt(vWorld));
+	gl_FragColor = vec4(seen, alpha);
 	#include <colorspace_fragment>
 }
 `;

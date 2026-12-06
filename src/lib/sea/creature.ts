@@ -1,6 +1,7 @@
 // One creature in the sea: an inflated body with the child's drawing as its texture, its swimming done in
 // the shader (tail, tentacles, fins), and its behaviour: wandering, schooling, feeding, fleeing, reacting
-// to a touch, a new drawing's entrance, and leaving.
+// to a touch, a new drawing's entrance, and leaving; and a ride round a whirlpool, and shining at night, when the
+// children make them together (together.ts).
 
 import * as THREE from 'three';
 import type { Shape } from './mesh.ts';
@@ -147,8 +148,11 @@ void main() {
 	lit += albedo * sun * smoothstep(-0.1, 0.9, n.y) * 0.32;
 	float rim = pow(1.0 - clamp(dot(n, view), 0.0, 1.0), 3.0);
 	lit += vec3(0.45, 0.85, 1.0) * rim * 0.32;
-	lit += albedo * uGlow * 0.9 + vec3(0.4, 0.8, 1.0) * uGlow * rim;
-	lit = underwater(lit, vWorld, 0.75);
+	vec3 glow = albedo * uGlow * 0.9 + vec3(0.4, 0.8, 1.0) * uGlow * rim;
+	// At night what glows stays bright, and every creature's edge shines softly, so each child finds their own.
+	float night = nightAt(vWorld);
+	lit = underwater(lit + glow * (1.0 - night), vWorld, 0.75);
+	lit += (glow + vec3(0.3, 0.95, 0.8) * rim * 0.45) * night;
 	gl_FragColor = vec4(lit, uFade);
 	#include <colorspace_fragment>
 }
@@ -290,6 +294,14 @@ export class Creature {
 	touched = -Infinity;
 	/** Seconds left until the child's name above the creature disappears. */
 	nameTime = 0;
+	/**
+	 * A whirlpool's ride (together-whirlpool.ts): while `hold` is above 0, the water carries it towards `to`, the
+	 * more firmly the nearer `hold` is to 1, and a side view faces the way the water goes, `heading`. `spin` turns
+	 * it round on the spot, and `dizzy`, from 1 down to 0, makes it wobble once it's let go.
+	 */
+	readonly ride = { to: new THREE.Vector3(), hold: 0, heading: 0, spin: 0, dizzy: 0 };
+	/** A glow from outside, 0 to 1: a jellyfish shining in the night of the glowing plankton. */
+	shine = 0;
 	/** Its touches since its last surprise, and when the next one comes (src/lib/worlds/plays.ts). */
 	private readonly plays = startPlays();
 	private yaw = 0;
@@ -593,6 +605,7 @@ export class Creature {
 				// Played out.
 			} else if (this.side) this.steerSide(dt, tank);
 			else this.steerFront(dt, tank);
+			if (this.ride.hold > 0) this.carried(dt);
 			this.keepInWater();
 		}
 		this.animate(dt, tank);
@@ -724,6 +737,22 @@ export class Creature {
 			this.eatTime = 0;
 			if (Math.random() < 0.35) tank.sparkles(this.position, 2, 'heart');
 		}
+	}
+
+	/** Carried round by a whirlpool: towards where the water takes it, facing the way it goes. */
+	private carried(dt: number) {
+		const { to, hold, heading } = this.ride;
+		this.position.lerp(to, 1 - Math.exp(-dt * 6 * hold));
+		if (this.side) {
+			const turn = 1 - Math.exp(-dt * 10 * hold);
+			this.yaw = wrap(this.yaw + wrap(heading - this.yaw) * turn);
+			this.pitch -= this.pitch * turn;
+		}
+		// It swims along with the water, a play that moves it about waits for another time, and soon after it's let
+		// go it finds a new place to swim to.
+		this.target.set(Math.cos(heading), 0, -Math.sin(heading)).multiplyScalar(2).add(to);
+		this.targetTime = 1;
+		if (this.action?.from) this.action = undefined;
 	}
 
 	/**
@@ -929,13 +958,17 @@ export class Creature {
 		u.uHue.value = hue;
 		if (this.species.id === 'jellyfish')
 			glow = Math.max(glow, 0.12 + 0.08 * Math.sin(tank.time * 1.3 + this.phase));
-		u.uGlow.value = glow;
+		u.uGlow.value = Math.max(glow, this.shine);
+		// Round on the spot in the whirlpool, and dizzy after it.
+		const { spin, dizzy } = this.ride;
+		extraYaw += spin + Math.sin(this.age * 4.3 + this.phase) * 0.3 * dizzy;
+		const wobble = Math.sin(this.age * 6.5 + this.phase) * 0.35 * dizzy;
 		if (this.species.id === 'turtle') u.uRigB.value.z = hide;
 		if (this.mode !== 'enter') {
 			const chomp = this.eatTime < 0.35 ? Math.sin((this.eatTime / 0.35) * Math.PI) * 0.12 : 0;
 			this.group.scale.setScalar(this.scale * (1 + chomp));
 		}
-		this.group.rotation.set(this.roll, this.yaw + extraYaw, this.pitch + extraPitch);
+		this.group.rotation.set(this.roll + wobble, this.yaw + extraYaw, this.pitch + extraPitch);
 		if (this.fleeTime > 0 && Math.random() < dt * 10) tank.bubbles(this.mouthWorld(tmp2), 1, 0.1);
 	}
 

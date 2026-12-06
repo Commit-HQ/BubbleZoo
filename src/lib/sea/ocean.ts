@@ -1,9 +1,10 @@
 // The sea around the creatures: a background with depth and sun rays, the surface seen from below, sand
-// with caustics, kelp that sways (and bends to follow a finger), rocks with corals and tiny particles in
-// the water (marine snow). All of it is simple shaders, so it runs on a weaker smart board too.
+// with caustics, kelp that sways (and bends to follow a finger, and sways harder as a whirlpool gathers), rocks
+// with corals and tiny particles in the water (marine snow), which glow at night, when the moon shines through the
+// surface. All of it is simple shaders, so it runs on a weaker smart board too.
 
 import * as THREE from 'three';
-import { FLOOR, SURFACE, water, waterGlsl } from './water.ts';
+import { FLOOR, nightGlsl, SURFACE, water, waterGlsl } from './water.ts';
 
 const background = {
 	vertexShader: /* glsl */ `
@@ -29,7 +30,7 @@ const background = {
 				float width = 0.05 + 0.06 * (1.0 - vNdc.y) + 0.02 * sin(f * 3.1);
 				rays += smoothstep(width, 0.0, d) * (0.55 + 0.45 * sin(uTime * 0.35 + f * 2.3));
 			}
-			colour += uTop * rays * 0.16 * smoothstep(-0.6, 1.0, vNdc.y);
+			colour += uTop * rays * 0.16 * smoothstep(-0.6, 1.0, vNdc.y) * (1.0 - nightAt(y));
 			gl_FragColor = vec4(colour, 1.0);
 			#include <colorspace_fragment>
 		}`
@@ -64,11 +65,19 @@ const surface = {
 	fragmentShader: /* glsl */ `
 		${waterGlsl}
 		varying vec3 vWorld;
+		// Where the moon is, seen from the camera, as the background measures it: up and to the right.
+		const vec2 MOON = vec2(0.29, 0.235);
 		void main() {
 			vec2 p = vWorld.xz;
 			float waves = caustic(p * 0.12 + vec2(uTime * 0.01, 0.0), uTime * 0.4);
 			vec3 colour = mix(uTop, vec3(0.85, 0.97, 1.0), 0.35 + waves * 0.65);
-			gl_FragColor = vec4(underwater(colour, vWorld, 1.0), 1.0);
+			// At night the moon shines through the surface, its edge wobbling with the waves.
+			vec3 d = vWorld - cameraPosition;
+			vec2 seen = d.xy / -d.z - MOON;
+			float r = length(seen) + 0.0012 * sin(atan(seen.y, seen.x) * 3.0 + uTime * 1.2);
+			float moon = smoothstep(0.04, 0.036, r) + pow(smoothstep(0.14, 0.0, r), 2.0) * 0.3;
+			moon *= smoothstep(0.25, 1.0, nightAt(vWorld));
+			gl_FragColor = vec4(underwater(colour, vWorld, 1.0) + vec3(1.0, 0.95, 0.8) * moon, 1.0);
 			#include <colorspace_fragment>
 		}`
 };
@@ -77,6 +86,7 @@ const kelp = {
 	vertexShader: /* glsl */ `
 		uniform float uTime;
 		uniform vec3 uCurrent;
+		uniform float uStir;
 		attribute vec3 aBase;
 		attribute vec4 aShape;
 		varying vec3 vWorld;
@@ -91,6 +101,8 @@ const kelp = {
 			float width = position.x;
 			float sway = sin(uTime * 0.7 + phase + t * 2.2) * 0.45 * t * t + sin(uTime * 1.7 + phase * 1.3 + t * 4.0) * 0.07 * t;
 			float near = exp(-pow((aBase.x - uCurrent.y) / 3.5, 2.0));
+			sway *= 1.0 + uStir * 1.4;
+			sway += sin(uTime * 2.6 + phase * 1.7 + t * 5.0) * 0.12 * uStir * t;
 			sway += uCurrent.x * near * t * t * 1.6;
 			float leaf = width * (0.35 + 0.65 * sin(3.14159 * min(1.0, t * 1.15 + 0.05))) * (0.8 + 0.2 * sin(t * 17.0 + phase));
 			float twist = phase + t * 1.6 + sin(uTime * 0.5 + phase) * 0.3;
@@ -152,20 +164,27 @@ const snow = {
 		uniform float uScale;
 		attribute float aSeed;
 		varying float vAlpha;
+		varying float vNight;
+		${nightGlsl}
 		void main() {
 			vec3 p = position;
 			p.y = ${FLOOR.toFixed(2)} + mod(p.y - uTime * (0.05 + 0.05 * aSeed) - ${FLOOR.toFixed(2)}, ${(SURFACE - FLOOR).toFixed(2)});
 			p.x += sin(uTime * 0.3 + aSeed * 20.0) * 0.25;
 			vec4 view = viewMatrix * vec4(p, 1.0);
 			vAlpha = 0.35 + 0.4 * aSeed;
-			gl_PointSize = (0.025 + 0.03 * aSeed) * uScale / max(0.5, -view.z);
+			// At night they glow, each twinkling in its own time.
+			vNight = nightAt(p);
+			vAlpha *= 1.0 + vNight * (0.3 + 0.5 * sin(uTime * 2.2 + aSeed * 40.0));
+			gl_PointSize = (0.025 + 0.03 * aSeed) * (1.0 + vNight * 0.5) * uScale / max(0.5, -view.z);
 			gl_Position = projectionMatrix * view;
 		}`,
 	fragmentShader: /* glsl */ `
 		varying float vAlpha;
+		varying float vNight;
 		void main() {
 			float r = length(gl_PointCoord * 2.0 - 1.0);
-			gl_FragColor = vec4(0.85, 0.95, 1.0, smoothstep(1.0, 0.2, r) * vAlpha);
+			vec3 colour = mix(vec3(0.85, 0.95, 1.0), vec3(0.45, 1.0, 0.85), vNight);
+			gl_FragColor = vec4(colour, smoothstep(1.0, 0.2, r) * min(1.0, vAlpha));
 		}`
 };
 
@@ -183,11 +202,14 @@ const shaft = {
 		uniform float uTime;
 		uniform float uSeed;
 		varying vec2 vUv;
+		varying vec3 vWorld;
+		${nightGlsl}
 		void main() {
 			float edge = smoothstep(0.0, 0.5, vUv.x) * smoothstep(1.0, 0.5, vUv.x);
 			float fade = smoothstep(0.0, 0.85, vUv.y);
 			float flicker = 0.6 + 0.4 * sin(uTime * 0.5 + uSeed * 6.0 + vUv.y * 2.0);
-			gl_FragColor = vec4(vec3(0.75, 0.95, 1.0) * edge * fade * flicker * 0.09, 1.0);
+			float day = 1.0 - nightAt(vWorld);
+			gl_FragColor = vec4(vec3(0.75, 0.95, 1.0) * edge * fade * flicker * day * 0.09, 1.0);
 		}`
 };
 
@@ -205,16 +227,21 @@ export class Ocean {
 	readonly group = new THREE.Group();
 	/** A finger's current, for the kelp: x is its strength, left or right, and y is where the finger is. */
 	readonly current = new THREE.Vector3();
+	/** How hard the kelp sways as a whirlpool gathers, 0 as usual (together-whirlpool.ts). */
+	readonly stir = { value: 0 };
 	private readonly uniforms = {
 		...water,
 		uView: { value: new THREE.Vector2(1.7, 0.36) },
 		uCurrent: { value: this.current },
+		uStir: this.stir,
 		uScale: { value: 500 }
 	};
 	private kelp?: THREE.Mesh;
 	private rocks?: THREE.Group;
 	private shafts?: THREE.Group;
 	private readonly materials: THREE.Material[] = [];
+	/** The kelp's, the rocks' and the shafts' paints, made again with them for each screen size. */
+	private laid: THREE.Material[] = [];
 
 	constructor() {
 		const make = (
@@ -276,13 +303,16 @@ export class Ocean {
 			object?.removeFromParent();
 			object?.traverse((child) => (child as THREE.Mesh).geometry?.dispose());
 		}
+		// A board that can't keep up lays the sea out again each time it lowers its resolution, so the old paints go.
+		for (const material of this.laid) material.dispose();
+		this.laid = [];
 		const random = mulberry(42);
 		const make = (
 			shader: { vertexShader: string; fragmentShader: string },
 			options: THREE.ShaderMaterialParameters = {}
 		) => {
 			const material = new THREE.ShaderMaterial({ ...shader, uniforms: this.uniforms, ...options });
-			this.materials.push(material);
+			this.laid.push(material);
 			return material;
 		};
 
@@ -427,6 +457,6 @@ export class Ocean {
 
 	dispose() {
 		this.group.traverse((child) => (child as THREE.Mesh).geometry?.dispose());
-		for (const material of this.materials) material.dispose();
+		for (const material of [...this.materials, ...this.laid]) material.dispose();
 	}
 }
