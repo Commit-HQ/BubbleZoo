@@ -737,18 +737,27 @@ function igloo(colour: string) {
 }
 
 /** How much each kind of prop sways in the wind, if it does: tall thin things the most. */
-const SWAY: Partial<Record<Prop['kind'], number>> = {
-	pine: 0.012,
-	tree: 0.016,
-	palm: 0.03,
-	reed: 0.05,
-	fern: 0.04,
-	bush: 0.012,
-	mushroom: 0.006
+const SWAY: Partial<Record<Prop['kind'], { sway: number; lean: number }>> = {
+	pine: { sway: 0.012, lean: 0.12 },
+	tree: { sway: 0.016, lean: 0.13 },
+	palm: { sway: 0.03, lean: 0.17 },
+	reed: { sway: 0.05, lean: 0.3 },
+	fern: { sway: 0.04, lean: 0.2 },
+	bush: { sway: 0.012, lean: 0.06 },
+	mushroom: { sway: 0.006, lean: 0.03 }
 };
 
-/** A prop that sways: it leans with the wind, and a little all the time, each at its own pace. */
-export type Swaying = { object: THREE.Object3D; amount: number; phase: number; pace: number };
+/**
+ * A prop that sways a little all the time, each at its own pace, and leans with a wind, by as much as `lean`
+ * (radians) in a gust, so the whole forest bends.
+ */
+export type Swaying = {
+	object: THREE.Object3D;
+	sway: number;
+	lean: number;
+	phase: number;
+	pace: number;
+};
 
 /** A planet, floating slowly up and down where it is. */
 export type Floating = { object: THREE.Object3D; y: number; phase: number };
@@ -760,7 +769,8 @@ export type Props = {
 	volcano?: Volcano;
 };
 
-function build(prop: Prop, random: () => number): THREE.Object3D | Volcano {
+/** `random` places and shapes the props; `life` gives what's added since (lava, swaying) so the layout keeps. */
+function build(prop: Prop, random: () => number, life: () => number): THREE.Object3D | Volcano {
 	switch (prop.kind) {
 		case 'pine':
 			return pine(prop.colour, prop.snow ?? false, random);
@@ -781,7 +791,7 @@ function build(prop: Prop, random: () => number): THREE.Object3D | Volcano {
 		case 'mushroom':
 			return mushroom(prop.colour, random);
 		case 'volcano':
-			return volcano(prop.colour, prop.glow, random);
+			return volcano(prop.colour, prop.glow, life);
 		case 'planet':
 			return planet(prop.colours, prop.ring, random);
 		case 'igloo':
@@ -789,34 +799,85 @@ function build(prop: Prop, random: () => number): THREE.Object3D | Volcano {
 	}
 }
 
+/** What the camera sees: half the width and half the height of the view at a depth, and the sun in the sky. */
+export type View = {
+	halfWidth: (z: number) => number;
+	halfHeight: (z: number) => number;
+	sun?: SceneConfig['sky']['sun'];
+};
+
+/**
+ * How much room a planet would have on the screen, in the screen's half-heights: the least gap between it and
+ * the planets already there, and the sun with its glow. Space's camera looks straight ahead from the height 0.
+ */
+function room(
+	at: THREE.Vector3,
+	reach: number,
+	placed: { x: number; y: number; r: number }[],
+	view: View
+) {
+	const half = view.halfHeight(at.z);
+	const aspect = view.halfWidth(at.z) / half;
+	const disc = { x: at.x / half, y: at.y / half, r: reach / half };
+	const others = [...placed];
+	if (view.sun)
+		others.push({
+			x: (view.sun.x * 2 - 1) * aspect,
+			y: 1 - view.sun.y * 2,
+			r: view.sun.size * 2 * 2.5
+		});
+	let gap = Infinity;
+	for (const other of others)
+		gap = Math.min(gap, Math.hypot(disc.x - other.x, disc.y - other.y) - disc.r - other.r - 0.06);
+	return { gap, disc };
+}
+
 /**
  * Scatters the props: most at the back, behind where the creatures go, a few at the sides in front, to frame
- * the scene. Water plants keep to the water; planets float far off in space. The volcano faces the children with
- * its lava.
+ * the scene. Water plants keep to the water; planets float far off in space, apart from each other and from
+ * the sun, so none seems to bump into another. The volcano faces the children with its lava. The layout comes
+ * from a seeded random, the same each time; how props sway comes from another, so it leaves the layout alone.
  */
 export function props(
 	list: SceneConfig['props'],
-	halfWidth: (z: number) => number,
+	view: View,
 	water: SceneConfig['water'],
 	space: boolean
 ): Props {
+	const { halfWidth } = view;
 	const group = new THREE.Group();
 	const swaying: Swaying[] = [];
 	const floating: Floating[] = [];
+	const planets: { x: number; y: number; r: number }[] = [];
 	let found: Volcano | undefined;
 	const random = mulberry(41);
+	const life = mulberry(43);
 	for (const prop of list ?? []) {
 		for (let i = 0; i < prop.count; i++) {
-			const built = build(prop, random);
+			const built = build(prop, random, life);
 			const object = built instanceof THREE.Object3D ? built : built.object;
 			let x: number;
 			let z: number;
 			let y = GROUND;
 			if (space || prop.kind === 'planet') {
-				z = -14 - random() * 16;
-				x = (random() * 2 - 1) * halfWidth(z) * 0.9;
-				y = (random() - 0.4) * 7;
-				object.scale.setScalar(0.8 + random() * 2.2);
+				// The first place that leaves room, or, if none of a few dozen does, the roomiest.
+				const reach = prop.kind === 'planet' && prop.ring ? 1.95 : 1.05;
+				let best:
+					{ at: THREE.Vector3; scale: number; gap: number; disc: (typeof planets)[0] } | undefined;
+				for (let attempt = 0; attempt < 40 && !(best && best.gap > 0); attempt++) {
+					const depth = -14 - random() * 16;
+					const at = new THREE.Vector3(
+						(random() * 2 - 1) * halfWidth(depth) * 0.9,
+						(random() - 0.4) * 7,
+						depth
+					);
+					const scale = 0.8 + random() * 2.2;
+					const { gap, disc } = room(at, reach * scale, planets, view);
+					if (!best || gap > best.gap) best = { at, scale, gap, disc };
+				}
+				({ x, y, z } = best!.at);
+				planets.push(best!.disc);
+				object.scale.setScalar(best!.scale);
 				object.rotation.set(random(), random() * 6, random() * 0.5);
 			} else if ((prop.kind === 'lily' || prop.kind === 'reed') && water) {
 				const lo = Math.min(water.from, water.to);
@@ -846,19 +907,20 @@ export function props(
 				x = (random() * 2 - 1) * halfWidth(z) * 1.1;
 				object.scale.setScalar(0.8 + random() * 0.9);
 			}
-			if (prop.kind === 'volcano') {
-				// Its lava towards the children.
-				object.rotation.y = Math.atan2(-x, 14 - z);
-			} else if (!(space || prop.kind === 'planet')) object.rotation.y = random() * Math.PI * 2;
+			if (!(space || prop.kind === 'planet')) {
+				const turn = random() * Math.PI * 2;
+				// The volcano turns its lava towards the children.
+				object.rotation.y = prop.kind === 'volcano' ? Math.atan2(-x, 14 - z) : turn;
+			}
 			object.position.set(x, y, z);
 			group.add(object);
-			const amount = SWAY[prop.kind];
-			if (amount) {
+			const sway = SWAY[prop.kind];
+			if (sway) {
 				// Leaning sideways in the world, whichever way it was turned.
 				object.rotation.order = 'ZYX';
-				swaying.push({ object, amount, phase: random() * 10, pace: 0.6 + random() * 0.5 });
+				swaying.push({ object, ...sway, phase: life() * 10, pace: 0.6 + life() * 0.5 });
 			}
-			if (prop.kind === 'planet') floating.push({ object, y, phase: random() * 10 });
+			if (prop.kind === 'planet') floating.push({ object, y, phase: life() * 10 });
 			if (!(built instanceof THREE.Object3D)) {
 				built.scale = object.scale.x;
 				built.crater.multiplyScalar(built.scale).add(object.position);
@@ -875,10 +937,11 @@ export function props(
  */
 export function stir(scenery: Props, time: number, wind: number) {
 	const strength = Math.min(1, Math.abs(wind) / 3);
-	for (const { object, amount, phase, pace } of scenery.swaying)
+	for (const { object, sway, lean, phase, pace } of scenery.swaying)
 		object.rotation.z =
-			amount * Math.sin(time * pace + phase) * (1 + strength * 2.5) -
-			Math.sign(wind) * strength * amount * 3.5;
+			sway * Math.sin(time * pace + phase) * (1 + strength * 2.5) -
+			// Away from the wind, and fluttering in it.
+			Math.sign(wind) * strength * lean * (0.85 + 0.15 * Math.sin(time * pace * 5 + phase));
 	for (const { object, y, phase } of scenery.floating)
 		object.position.y = y + Math.sin(time * 0.22 + phase) * 0.22;
 }

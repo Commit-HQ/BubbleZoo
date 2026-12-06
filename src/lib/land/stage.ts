@@ -180,7 +180,11 @@ export class Stage implements Field, Host {
 		}
 		this.props = props(
 			config.props,
-			(z) => this.halfWidth(z),
+			{
+				halfWidth: (z) => this.halfWidth(z),
+				halfHeight: (z) => (CAMERA_Z - z) * Math.tan(THREE.MathUtils.degToRad(FOV / 2)),
+				sun: config.sky.sun
+			},
 			config.water,
 			this.ground === undefined
 		);

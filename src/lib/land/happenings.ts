@@ -103,6 +103,19 @@ function near(host: Host, at: THREE.Vector3, radius: number, x: number, y: numbe
 	return Math.hypot(spot.x - x, spot.y - y) < Math.max(56, radius * pixels(host, at));
 }
 
+const raycaster = new THREE.Raycaster();
+
+/** The point under a spot of the screen (pixels) on the upright plane at depth z. */
+function onPlane(host: Host, x: number, y: number, z: number) {
+	const { width, height } = host.screen();
+	raycaster.setFromCamera(
+		new THREE.Vector2((x / width) * 2 - 1, -(y / height) * 2 + 1),
+		host.camera
+	);
+	const { origin, direction } = raycaster.ray;
+	return origin.clone().addScaledVector(direction, (z - origin.z) / direction.z);
+}
+
 /** Frees an act's shapes and paints. */
 function free(root: THREE.Object3D) {
 	const done = new Set<{ dispose(): void }>();
@@ -1798,6 +1811,8 @@ class Herd implements Act {
 	private steps = 0;
 	/** How far below its middle its feet are, in its body's units. */
 	private feet = 0;
+	/** Its species' body, whose outline a touch has to land on. */
+	private shape: Shape | undefined;
 
 	constructor(
 		private readonly host: Host,
@@ -1823,6 +1838,7 @@ class Herd implements Act {
 			host.scene.add(mesh);
 		}
 		this.feet = shape.box[1];
+		this.shape = shape;
 	}
 
 	update(dt: number) {
@@ -1858,10 +1874,31 @@ class Herd implements Act {
 		return this.way > 0 ? last < this.from : last > -this.from;
 	}
 
+	/**
+	 * Whether a touch is on a walker's outline, or a finger's width from it: its tall neck and its head count,
+	 * and the empty sky around them doesn't.
+	 */
 	hits(x: number, y: number) {
-		return this.walkers.some((w) =>
-			near(this.host, w.mesh.position.clone().setY(GROUND + w.size * 0.4), w.size * 0.5, x, y)
-		);
+		const shape = this.shape;
+		if (!shape) return false;
+		const [x0, y0] = shape.toLocal(0, 560);
+		const [x1, y1] = shape.toLocal(1000, 0);
+		return this.walkers.some(({ mesh, size }) => {
+			const point = onPlane(this.host, x, y, mesh.position.z);
+			mesh.updateMatrixWorld();
+			const local = mesh.worldToLocal(point.clone());
+			// Where the touch is in the drawing, and a finger's width in its units.
+			const u = ((local.x - x0) / (x1 - x0)) * 1000;
+			const v = ((y1 - local.y) / (y1 - y0)) * 560;
+			const finger = 30 / (((x1 - x0) / 1000) * size * pixels(this.host, point));
+			for (let k = 0; k <= 12; k++) {
+				const r = k ? finger : 0;
+				const pu = Math.round(u + r * Math.cos((k * Math.PI) / 6));
+				const pv = Math.round(v + r * Math.sin((k * Math.PI) / 6));
+				if (pu >= 0 && pu < 1000 && pv >= 0 && pv < 560 && shape.mask[pv * 1000 + pu]) return true;
+			}
+			return false;
+		});
 	}
 
 	touch() {
