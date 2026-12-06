@@ -2,7 +2,7 @@
 
 What's new in each version of BubbleZoo, newest first. The version a page was built from is in the footer of the privacy page.
 
-## Unreleased
+## 0.3.0 (2026-12-06)
 
 What the children make together: weather when the whole group drags, the world's wonder when they all tap.
 
