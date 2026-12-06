@@ -52,7 +52,7 @@ Chrome plays such a video as its camera when started with these flags, with the 
   http://localhost:5173
 ```
 
-The sheet appears after the table, the porthole catches it, and the fish swims in; for a creature of another world, open that world first, with `?world=winter` (or `wetland`, `space`, `forest`, `dinosaurs`) in the address. The video loops, so the same sheet is caught again each time it comes back. During development the world on the screen is also `window.sea` in the browser's console, for looking at its creatures or its food. Headless Chrome draws the sea too, slowly, with `--enable-unsafe-swiftshader --use-angle=swiftshader`.
+The sheet appears after the table, the porthole catches it, and the fish swims in; for a creature of another world, open that world first, with `?world=winter` (or `wetland`, `space`, `forest`, `dinosaurs`) in the address. The video loops, so the same sheet is caught again each time it comes back. During development the world on the screen is also `window.sea` in the browser's console, for looking at its creatures or its food, and for making one of its happenings happen at once, such as `sea.happen('comet')` in space, `'sleigh'` in winter, `'rain'` in Kopački rit, `'eruption'` among the dinosaurs, or `'whale'` in the sea. Headless Chrome draws the sea too, slowly, with `--enable-unsafe-swiftshader --use-angle=swiftshader`.
 
 ## Pictures
 

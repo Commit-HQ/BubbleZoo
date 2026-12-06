@@ -31,6 +31,7 @@ BubbleZoo is a sister of [BubbleBoard](https://github.com/Commit-HQ/BubbleBoard)
 - 👆 **Many fingers at once.** Touch to drop food (fish food, carrots, crumbs, acorns, leaves, or little stars), drag to make a current or a wind, and touch a creature to play: a little differently each time, and now and then with a surprise.
 - ✍️ **The child's name**, as they wrote it, goes along above their creature. Nothing reads it.
 - 🌊 **Never an empty world:** a few creatures coloured by the computer play until the children's own arrive.
+- ☄️ **Something happens now and then**, far off behind the creatures: a shooting star or a comet in space, Santa's sleigh over the snow, a fish jumping out of the pond and a rainbow after the rain, geese and a hot air balloon over the forest, a whale in the sea, and a volcano that erupts. Touch them: the comet leaves stars for the creatures to eat, the sleigh drops a present, and a touched volcano erupts.
 - 🏡 **Room for a whole group.** A world holds 24 children's creatures, spread across the screen, or 12 or 36 for a smaller or bigger screen, and they can be made smaller or bigger. When it's full, the one that has been there longest says goodbye and goes home to its sheet, and showing the sheet again brings it back.
 - 📴 **Works without the internet**, once it has been opened, and installs on boards, tablets, and computers.
 - 🔒 **Nothing is kept or sent.** The camera's picture is looked at on the device, and the creatures live only in the open page.
