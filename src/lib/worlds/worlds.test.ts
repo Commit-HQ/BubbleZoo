@@ -76,8 +76,38 @@ it('draws every creature inside the drawing area, with its eyes inside its outli
 	}
 });
 
-it('gives every sun a colour its glow can fade', () => {
-	for (const world of worlds)
-		if (isLand(world) && world.scene.sky.sun)
-			expect(world.scene.sky.sun.colour).toMatch(/^#[0-9a-f]{6}$/i);
+it('puts every sun in the sky, above the hills, and not too big', () => {
+	for (const world of worlds) {
+		if (!isLand(world) || !world.scene.sky.sun) continue;
+		const { x, y, size } = world.scene.sky.sun;
+		expect(x, world.id).toBeGreaterThan(0);
+		expect(x, world.id).toBeLessThan(1);
+		expect(y, world.id).toBeGreaterThan(0);
+		expect(y, world.id).toBeLessThan(0.36);
+		expect(size, world.id).toBeGreaterThan(0.02);
+		expect(size, world.id).toBeLessThan(0.08);
+	}
+});
+
+// What happens now and then needs something in the world to happen with (src/lib/land/happenings.ts).
+it('has something happen in every world, with what it needs there', () => {
+	for (const world of worlds) {
+		if (!isLand(world)) continue;
+		const { scene } = world;
+		const happenings = scene.happenings ?? [];
+		expect(happenings.length, world.id).toBeGreaterThan(1);
+		expect(new Set(happenings.map((h) => h.kind)).size, world.id).toBe(happenings.length);
+		for (const happening of happenings) {
+			if (happening.kind === 'herd')
+				expect(world.species.map((s) => s.id)).toContain(happening.species);
+			if (happening.kind === 'jump') expect(scene.water, world.id).toBeDefined();
+			if (happening.kind === 'rain') expect(scene.sky.clouds, world.id).toBeDefined();
+			if (happening.kind === 'eruption')
+				expect(
+					scene.props?.some((prop) => prop.kind === 'volcano'),
+					world.id
+				).toBe(true);
+			if (happening.kind === 'gust') expect(['snow', 'leaves']).toContain(scene.drift?.kind);
+		}
+	}
 });

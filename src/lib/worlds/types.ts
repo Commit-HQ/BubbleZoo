@@ -122,20 +122,51 @@ export type Prop =
 	| { kind: 'planet'; count: number; colours: string[]; ring?: string }
 	| { kind: 'igloo'; count: number; colour: string };
 
-/** Small things drifting in the air: falling snow or leaves, fireflies, twinkling stars, floating dust. */
+/**
+ * Small things drifting in the air: falling snow or leaves, fireflies, twinkling stars, floating dust, embers,
+ * or butterflies fluttering low over the grass.
+ */
 export type Drift = {
-	kind: 'snow' | 'leaves' | 'fireflies' | 'stars' | 'dust' | 'embers';
+	kind: 'snow' | 'leaves' | 'fireflies' | 'stars' | 'dust' | 'embers' | 'butterflies';
 	count: number;
 	colours: string[];
 };
 
+/** Birds that fly over a world in a flock: storks with their long legs, wild geese, or pterosaurs. */
+export type Bird = 'stork' | 'goose' | 'pterosaur';
+
+/**
+ * Something that happens now and then, far off, while the children play (src/lib/worlds/happenings.ts says how
+ * often): a shooting star, a comet, or a shower of meteors; Santa's sleigh; a gust of wind that blows the snow
+ * or the leaves about; a flock of birds; a fish that jumps out of the pond; rain, and a rainbow after it; a hot
+ * air balloon; the volcano erupting; or a herd of a world's creatures walking by on the horizon. The bigger
+ * ones answer a touch.
+ */
+export type Happening =
+	| { kind: 'shooting-star' }
+	| { kind: 'meteor-shower' }
+	| { kind: 'comet' }
+	| { kind: 'sleigh' }
+	| { kind: 'gust' }
+	| { kind: 'flock'; bird: Bird }
+	| { kind: 'jump' }
+	| { kind: 'rain' }
+	| { kind: 'balloon' }
+	| { kind: 'eruption' }
+	| { kind: 'herd'; species: string };
+
 export type SceneConfig = {
-	/** The sky's colours, from the top of the screen to the horizon; and stars, a sun or a moon in it. */
+	/**
+	 * The sky's colours, from the top of the screen to the horizon; stars in it, a sun, and clouds drifting across.
+	 * The sun's x and y are its place on the screen (0 to 1, from the top left), and its size its radius, as a
+	 * share of the screen's height.
+	 */
 	sky: {
 		top: string;
 		horizon: string;
 		stars?: number;
 		sun?: { x: number; y: number; colour: string; size: number };
+		clouds?: { count: number; colour: string; shade: string };
 	};
 	/** The colour that far things fade into, usually the horizon's. */
 	fog: string;
@@ -147,6 +178,7 @@ export type SceneConfig = {
 	hills?: { colours: string[]; height: number; snow?: string };
 	props?: Prop[];
 	drift?: Drift;
+	happenings?: Happening[];
 	/** The light: from where the sun shines, and how warm. */
 	light: { sun: [number, number, number]; colour: string; ambient: string };
 };

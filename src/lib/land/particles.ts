@@ -1,6 +1,7 @@
 // Small things in a land world, all in one draw call: falling snow and
-// leaves, fireflies, twinkling stars, dust and embers in the air, and what a touch makes: sparkles, hearts, a
-// puff, a ring on water, and the food. Each particle is a point, and the shader draws its shape.
+// leaves, fireflies, twinkling stars, dust and embers in the air, butterflies, raindrops, and what a touch
+// makes: sparkles, hearts, a puff, a ring on water, and the food. Each particle is a point, and the shader draws
+// its shape.
 
 import * as THREE from 'three';
 
@@ -16,7 +17,9 @@ export const Kind = {
 	Carrot: 8,
 	Ring: 9,
 	Ember: 10,
-	Dust: 11
+	Dust: 11,
+	Rain: 12,
+	Butterfly: 13
 } as const;
 export type Kind = (typeof Kind)[keyof typeof Kind];
 
@@ -153,9 +156,23 @@ void main() {
 		// An ember: a hot spark.
 		alpha = smoothstep(1.0, 0.0, r);
 		colour = mix(colour, vec3(1.0, 0.95, 0.7), smoothstep(0.4, 0.0, r));
-	} else {
+	} else if (k < 11.5) {
 		// Dust: a soft brown speck.
 		alpha = smoothstep(1.0, 0.1, r) * 0.6;
+	} else if (k < 12.5) {
+		// A raindrop: a short streak.
+		alpha = smoothstep(0.16, 0.03, abs(p.x)) * smoothstep(1.0, 0.35, abs(p.y)) * 0.75;
+	} else {
+		// A butterfly, its wings opening and closing (the spin is how far): two lobes a side and a dark body.
+		float open = 0.2 + 0.8 * abs(sin(vSpin));
+		vec2 w = vec2(abs(p.x) / open, p.y);
+		float upper = length((w - vec2(0.48, -0.22)) / vec2(0.5, 0.5));
+		float lower = length((w - vec2(0.36, 0.38)) / vec2(0.34, 0.32));
+		float wing = min(upper, lower);
+		float wings = smoothstep(1.0, 0.88, wing) * step(0.05, abs(p.x));
+		float body = smoothstep(0.09, 0.05, abs(p.x)) * smoothstep(0.75, 0.6, abs(p.y));
+		alpha = max(wings, body);
+		colour = body > wings ? vec3(0.22, 0.16, 0.12) : vColour * mix(1.1, 0.7, smoothstep(0.55, 1.0, wing));
 	}
 	alpha *= vAlpha;
 	if (alpha < 0.01) discard;
@@ -277,6 +294,7 @@ export class Particles {
 				p.position.x += Math.sin(time * 1.3 + p.phase) * p.sway * dt;
 				p.position.z += Math.cos(time * 0.9 + p.phase) * p.sway * 0.5 * dt;
 			}
+			if (p.kind === Kind.Butterfly) p.position.y += Math.sin(time * 2.3 + p.phase) * 0.45 * dt;
 			if (p.ambient) p.position.addScaledVector(this.wind, dt);
 		}
 		const write = (
@@ -309,7 +327,7 @@ export class Particles {
 				p.kind,
 				alpha,
 				p.colour,
-				p.phase + time * (p.kind === Kind.Leaf ? 1.2 : 0)
+				p.phase + time * (p.kind === Kind.Leaf ? 1.2 : p.kind === Kind.Butterfly ? 9 : 0)
 			);
 		}
 		for (const pellet of food) {

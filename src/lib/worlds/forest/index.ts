@@ -1,5 +1,6 @@
 // The forest in autumn: a clearing among trees and pines, with
-// mushrooms, ferns and falling leaves. A touch drops acorns and berries and shakes down leaves.
+// mushrooms, ferns and falling leaves. Gusts blow the leaves about, wild geese fly south, and a hot air balloon
+// drifts by. A touch drops acorns and berries and shakes down leaves.
 
 import type { LandWorld } from '../types.ts';
 import { species } from './species.ts';
@@ -11,7 +12,8 @@ export const forest: LandWorld = {
 		sky: {
 			top: '#8cc8e8',
 			horizon: '#f1ecd0',
-			sun: { x: 0.7, y: 0.25, colour: '#fff2c8', size: 22 }
+			sun: { x: 0.7, y: 0.25, colour: '#fff2c8', size: 0.043 },
+			clouds: { count: 5, colour: '#fffbf2', shade: '#d6d6c8' }
 		},
 		fog: '#e9ead2',
 		ground: { near: '#8f9f4a', far: '#a7ad6a', speckles: '#c98a3d' },
@@ -27,6 +29,7 @@ export const forest: LandWorld = {
 			{ kind: 'rock', count: 3, colour: '#8c8a7a' }
 		],
 		drift: { kind: 'leaves', count: 90, colours: ['#e8a33d', '#d9552b', '#c9b03d'] },
+		happenings: [{ kind: 'gust' }, { kind: 'flock', bird: 'goose' }, { kind: 'balloon' }],
 		light: { sun: [5, 8, 4], colour: '#fff0d6', ambient: '#e8e2c8' }
 	},
 	touch: { food: { colours: ['#8a5a2b', '#c0392b'], look: 'pellet' }, burst: 'leaves' }

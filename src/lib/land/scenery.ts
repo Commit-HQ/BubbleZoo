@@ -24,45 +24,263 @@ const lambert = (
 	options: THREE.MeshLambertMaterialParameters = {}
 ) => new THREE.MeshLambertMaterial({ color: colour, flatShading: true, ...options });
 
-/** The sky as one picture behind everything: its colours, a sun or a moon (a '#rrggbb' colour), and still stars. */
-export function sky(config: SceneConfig['sky'], horizon = true) {
-	const width = 1024;
-	const big = document.createElement('canvas');
-	big.width = width;
-	big.height = 512;
-	const context = big.getContext('2d')!;
-	const gradient = context.createLinearGradient(0, 0, 0, 512);
-	gradient.addColorStop(0, config.top);
-	gradient.addColorStop(1, config.horizon);
-	context.fillStyle = gradient;
-	context.fillRect(0, 0, width, 512);
-	const random = mulberry(7);
-	for (let i = 0; i < (config.stars ?? 0) * 500; i++) {
-		// Over a horizon, stars fade towards it; in space, where there's none, they're everywhere.
-		const y = random() * (horizon ? 400 : 512);
-		context.globalAlpha = (0.3 + random() * 0.7) * (horizon ? 1 - y / 450 : 1);
-		context.fillStyle = '#ffffff';
-		const r = random() < 0.08 ? 1.6 : 0.8;
+const skyVertex = /* glsl */ `
+varying vec2 vNdc;
+void main() {
+	vNdc = position.xy;
+	gl_Position = vec4(position.xy, 0.9999, 1.0);
+}
+`;
+
+// Drawn for every pixel of the sky, so it stays round and sharp on any screen: the sky's colours, brightening
+// towards the horizon; a sun with a soft glow and gentle rays that turn slowly; stars that twinkle, each on its
+// own; and a rainbow, when there is one. In screen units, where the screen's height is 2.
+const skyFragment = /* glsl */ `
+uniform vec3 uTop;
+uniform vec3 uHorizon;
+uniform float uHorizonY;
+uniform float uAspect;
+uniform float uPixels;
+uniform float uTime;
+uniform vec3 uSun;
+uniform vec3 uSunColour;
+uniform float uSunOn;
+uniform float uStars;
+uniform float uStarFade;
+uniform float uDim;
+uniform vec4 uRainbow;
+varying vec2 vNdc;
+
+float hash(vec2 p) {
+	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+// A star in some of the cells of a grid, each with its own place, size, brightness and twinkle.
+float stars(vec2 p, float cells, float chance) {
+	vec2 q = p * cells;
+	vec2 cell = floor(q);
+	float h = hash(cell);
+	if (h > chance) return 0.0;
+	vec2 centre = vec2(hash(cell + 1.7), hash(cell + 9.2)) * 0.7 + 0.15;
+	float scale = uPixels / 1080.0;
+	float d = length(q - cell - centre) * uPixels * 0.5 / cells;
+	float size = mix(0.7, 2.0, pow(hash(cell + 4.4), 4.0)) * max(0.75, scale);
+	float twinkle = 0.62 + 0.38 * sin(uTime * (0.7 + 2.3 * hash(cell + 2.3)) + h * 40.0);
+	return smoothstep(size + 0.9 * max(1.0, scale), size - 0.5, d) * twinkle * (0.45 + 0.55 * hash(cell + 6.6));
+}
+
+vec3 hue(float h) {
+	return clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+}
+
+void main() {
+	vec2 p = vec2(vNdc.x * uAspect, vNdc.y);
+	float t = clamp((1.0 - vNdc.y) / max(0.05, 1.0 - uHorizonY), 0.0, 1.0);
+	vec3 colour = mix(uTop, uHorizon, pow(t, 1.35));
+
+	if (uStars > 0.0) {
+		float fade = mix(1.0, smoothstep(uHorizonY, uHorizonY + 0.7, vNdc.y), uStarFade);
+		float light = stars(p, 20.0, 0.2 * uStars) + stars(p + 7.3, 38.0, 0.07 * uStars) * 0.7;
+		colour += vec3(1.0, 0.97, 0.9) * light * fade;
+	}
+
+	if (uRainbow.w > 0.0) {
+		vec2 centre = vec2((uRainbow.x * 2.0 - 1.0) * uAspect, uRainbow.y * 2.0 - 1.0);
+		float band = (1.0 - length(p - centre) / (uRainbow.z * 2.0)) / 0.17;
+		if (band > 0.0 && band < 1.0) {
+			vec3 bow = mix(hue(band * 0.78), vec3(1.0), 0.18);
+			float edge = smoothstep(0.0, 0.14, band) * smoothstep(1.0, 0.86, band);
+			colour = mix(colour, bow, edge * uRainbow.w * 0.62);
+		}
+	}
+
+	if (uSunOn > 0.0) {
+		vec2 d = p - vec2((uSun.x * 2.0 - 1.0) * uAspect, uSun.y * 2.0 - 1.0);
+		float radius = uSun.z * 2.0;
+		float r = length(d) / radius;
+		float edge = 3.0 / (radius * uPixels * 0.5);
+		float on = uSunOn * (1.0 - uDim);
+		float glow = exp(-max(r - 1.0, 0.0) * 1.4) * 0.5 + exp(-r * 0.3) * 0.22;
+		float rays = pow(0.5 + 0.5 * sin(atan(d.y, d.x) * 9.0 + uTime * 0.12), 3.0);
+		rays *= smoothstep(3.6, 1.3, r) * smoothstep(1.0, 1.3, r) * 0.28;
+		colour = mix(colour, uSunColour, clamp(glow + rays, 0.0, 1.0) * on);
+		vec3 face = mix(uSunColour, vec3(1.0), 0.45 * smoothstep(0.9, 0.0, r));
+		colour = mix(colour, face, smoothstep(1.0 + edge, 1.0 - edge, r) * on);
+	}
+
+	// Under a rain cloud the sky goes grey.
+	colour = mix(colour, vec3(dot(colour, vec3(0.3, 0.55, 0.15))) * 0.78, uDim * 0.7);
+	gl_FragColor = vec4(colour, 1.0);
+	#include <colorspace_fragment>
+}
+`;
+
+/** The sky behind everything, drawn for the screen it's on (see skyFragment), and its uniforms. */
+export type Sky = {
+	mesh: THREE.Mesh;
+	uniforms: {
+		uTop: { value: THREE.Color };
+		uHorizon: { value: THREE.Color };
+		uHorizonY: { value: number };
+		uAspect: { value: number };
+		uPixels: { value: number };
+		uTime: { value: number };
+		uSun: { value: THREE.Vector3 };
+		uSunColour: { value: THREE.Color };
+		uSunOn: { value: number };
+		uStars: { value: number };
+		uStarFade: { value: number };
+		/** How grey the sky is under a rain cloud, from 0 to 1. */
+		uDim: { value: number };
+		/** A rainbow: its centre (0 to 1 across and up the screen), its radius as a share of the height, and how much
+		 * of it shows. */
+		uRainbow: { value: THREE.Vector4 };
+	};
+};
+
+/** The sky: its colours, a sun, and stars, which over a horizon fade towards it, and in space are everywhere. */
+export function sky(config: SceneConfig['sky'], horizon = true): Sky {
+	const { sun } = config;
+	const uniforms: Sky['uniforms'] = {
+		uTop: { value: new THREE.Color(config.top) },
+		uHorizon: { value: new THREE.Color(config.horizon) },
+		uHorizonY: { value: -1 },
+		uAspect: { value: 1 },
+		uPixels: { value: 1080 },
+		uTime: { value: 0 },
+		uSun: { value: new THREE.Vector3(sun?.x ?? 0.5, 1 - (sun?.y ?? 0.5), sun?.size ?? 0.05) },
+		uSunColour: { value: new THREE.Color(sun?.colour ?? '#ffffff') },
+		uSunOn: { value: sun ? 1 : 0 },
+		uStars: { value: Math.min(1, (config.stars ?? 0) / 1.6) },
+		uStarFade: { value: horizon ? 1 : 0 },
+		uDim: { value: 0 },
+		uRainbow: { value: new THREE.Vector4(0.5, 0, 0.5, 0) }
+	};
+	const mesh = new THREE.Mesh(
+		new THREE.PlaneGeometry(2, 2),
+		new THREE.ShaderMaterial({
+			vertexShader: skyVertex,
+			fragmentShader: skyFragment,
+			uniforms,
+			depthWrite: false
+		})
+	);
+	mesh.frustumCulled = false;
+	mesh.renderOrder = -1;
+	return { mesh, uniforms };
+}
+
+/** A cloud's picture: puffs on a flat bottom, white above and shaded below. */
+function cloudPicture(random: () => number, shade: string) {
+	const canvas = document.createElement('canvas');
+	canvas.width = 256;
+	canvas.height = 128;
+	const context = canvas.getContext('2d')!;
+	const bottom = 104;
+	const puff = (x: number, y: number, r: number) => {
+		const gradient = context.createRadialGradient(x, y, 0, x, y, r);
+		gradient.addColorStop(0, '#ffffff');
+		gradient.addColorStop(0.8, '#ffffff');
+		gradient.addColorStop(1, 'rgba(255,255,255,0)');
+		context.fillStyle = gradient;
 		context.beginPath();
-		context.arc(random() * width, y, r, 0, Math.PI * 2);
+		context.arc(x, y, r, 0, Math.PI * 2);
 		context.fill();
+	};
+	const puffs = 4 + Math.floor(random() * 3);
+	for (let i = 0; i < puffs; i++) {
+		const t = i / (puffs - 1);
+		const r = (16 + 30 * Math.sin(Math.PI * (0.12 + 0.76 * t))) * (0.85 + random() * 0.35);
+		puff(36 + t * 184 + (random() - 0.5) * 10, bottom - r * 0.6 - random() * 8, r);
 	}
-	context.globalAlpha = 1;
-	if (config.sun) {
-		const { x, y, colour, size } = config.sun;
-		const cx = x * width;
-		const cy = y * 512;
-		const glow = context.createRadialGradient(cx, cy, 0, cx, cy, size * 4);
-		glow.addColorStop(0, colour);
-		glow.addColorStop(0.25, colour);
-		glow.addColorStop(0.26, `${colour}66`);
-		glow.addColorStop(1, `${colour}00`);
-		context.fillStyle = glow;
-		context.fillRect(cx - size * 4, cy - size * 4, size * 8, size * 8);
-	}
-	const texture = new THREE.CanvasTexture(big);
+	for (let x = 40; x <= 216; x += 22) puff(x, bottom - 12, 16);
+	context.globalCompositeOperation = 'source-atop';
+	const below = context.createLinearGradient(0, 36, 0, bottom);
+	below.addColorStop(0, 'rgba(255,255,255,0)');
+	below.addColorStop(1, shade);
+	context.fillStyle = below;
+	context.fillRect(0, 0, 256, 128);
+	// A flat, soft bottom.
+	context.globalCompositeOperation = 'destination-out';
+	const cut = context.createLinearGradient(0, bottom - 6, 0, bottom + 4);
+	cut.addColorStop(0, 'rgba(0,0,0,0)');
+	cut.addColorStop(1, 'rgba(0,0,0,1)');
+	context.fillStyle = cut;
+	context.fillRect(0, bottom - 6, 256, 128);
+	const texture = new THREE.CanvasTexture(canvas);
 	texture.colorSpace = THREE.SRGBColorSpace;
 	return texture;
+}
+
+const RAIN_GREY = new THREE.Color('#9aa3ad');
+
+/** Clouds drifting slowly across the sky, far behind the hills, faster in a wind, and grey before rain. */
+export class Clouds {
+	readonly group = new THREE.Group();
+	private readonly clouds: { mesh: THREE.Mesh; speed: number; width: number }[] = [];
+	private readonly textures: THREE.Texture[];
+	private readonly material: THREE.MeshBasicMaterial;
+	private readonly colour: THREE.Color;
+
+	constructor(
+		config: NonNullable<SceneConfig['sky']['clouds']>,
+		private readonly halfWidth: (z: number) => number
+	) {
+		const random = mulberry(5);
+		this.colour = new THREE.Color(config.colour);
+		this.textures = [0, 1, 2].map(() => cloudPicture(random, config.shade));
+		this.material = new THREE.MeshBasicMaterial({
+			color: this.colour.clone(),
+			transparent: true,
+			depthWrite: false,
+			fog: false
+		});
+		const plane = new THREE.PlaneGeometry(1, 0.5);
+		for (let i = 0; i < config.count; i++) {
+			const material = this.material.clone();
+			material.map = this.textures[i % this.textures.length];
+			const mesh = new THREE.Mesh(plane, material);
+			const z = -50 - random() * 10;
+			const width = 13 + random() * 9;
+			mesh.scale.set(width * (random() < 0.5 ? -1 : 1), width, 1);
+			// Spread across the sky, a band each, so they don't heap up.
+			const half = halfWidth(z) + width / 2;
+			mesh.position.set(
+				-half + ((i + random() * 0.6) / config.count) * 2 * half,
+				6 + random() * 7,
+				z
+			);
+			mesh.renderOrder = -0.5;
+			this.group.add(mesh);
+			this.clouds.push({ mesh, speed: 0.25 + random() * 0.3, width });
+		}
+	}
+
+	/** Moves the clouds on, with a finger's or a gust's wind. */
+	update(dt: number, wind: number) {
+		for (const cloud of this.clouds) {
+			const { position } = cloud.mesh;
+			position.x += (cloud.speed + wind * 0.35) * dt;
+			const half = this.halfWidth(position.z) + cloud.width / 2 + 1;
+			if (position.x > half) position.x = -half;
+			if (position.x < -half) position.x = half;
+		}
+	}
+
+	/** Greys the clouds for rain: 0 as they are, 1 a rain cloud's grey. */
+	grey(amount: number) {
+		for (const cloud of this.clouds)
+			(cloud.mesh.material as THREE.MeshBasicMaterial).color
+				.copy(this.colour)
+				.lerp(RAIN_GREY, amount);
+	}
+
+	dispose() {
+		for (const texture of this.textures) texture.dispose();
+		this.material.dispose();
+		for (const cloud of this.clouds) (cloud.mesh.material as THREE.Material).dispose();
+		this.clouds[0]?.mesh.geometry.dispose();
+	}
 }
 
 /** The ground: a wide plane, its colour fading from near to far, with speckles and gentle bumps far away. */
@@ -360,22 +578,105 @@ function mushroom(colour: string, random: () => number) {
 	return group;
 }
 
-function volcano(colour: string, glow: string) {
+/** A soft round glow, white in the middle, for a sprite: the sun of a comet, the volcano's fire. */
+let glowPicture: THREE.Texture | undefined;
+export function glowTexture() {
+	if (glowPicture) return glowPicture;
+	const canvas = document.createElement('canvas');
+	canvas.width = canvas.height = 64;
+	const context = canvas.getContext('2d')!;
+	const gradient = context.createRadialGradient(32, 32, 0, 32, 32, 32);
+	gradient.addColorStop(0, 'rgba(255,255,255,1)');
+	gradient.addColorStop(0.25, 'rgba(255,255,255,0.55)');
+	gradient.addColorStop(0.6, 'rgba(255,255,255,0.12)');
+	gradient.addColorStop(1, 'rgba(255,255,255,0)');
+	context.fillStyle = gradient;
+	context.fillRect(0, 0, 64, 64);
+	glowPicture = new THREE.CanvasTexture(canvas);
+	glowPicture.colorSpace = THREE.SRGBColorSpace;
+	return glowPicture;
+}
+
+/** The volcano, as the world's events need it: its crater, and its lava's and fire's materials to brighten. */
+export type Volcano = {
+	object: THREE.Object3D;
+	/** The crater's middle, in the world. */
+	crater: THREE.Vector3;
+	/** Its size in the world: 1 as built. */
+	scale: number;
+	lava: THREE.MeshBasicMaterial;
+	/** The glow over its crater, as big as built. */
+	fire: THREE.Sprite;
+};
+
+const VOLCANO = { top: 0.9, bottom: 4.2, height: 4.2 };
+
+/** A stream of lava down the volcano's side, facing the children, from the crater about halfway down. */
+function lavaStream(angle: number, length: number, random: () => number) {
+	const { top, bottom, height } = VOLCANO;
+	const positions: number[] = [];
+	const colours: number[] = [];
+	const hot = new THREE.Color('#ffd25a');
+	const cool = new THREE.Color('#c8321e');
+	const steps = 8;
+	let wander = 0;
+	for (let i = 0; i <= steps; i++) {
+		const t = i / steps;
+		const y = height * (1 - t * length);
+		const radius = top + ((bottom - top) * (height - y)) / height + 0.03;
+		wander += (random() - 0.5) * 0.08;
+		const width = (0.09 + 0.05 * Math.sin(t * 7)) * (1 - t * 0.6) * (radius / 2);
+		for (const side of [-1, 1]) {
+			const a = angle + wander + (side * width) / radius;
+			positions.push(Math.sin(a) * radius, y, Math.cos(a) * radius);
+			const c = hot.clone().lerp(cool, t);
+			colours.push(c.r, c.g, c.b);
+		}
+	}
+	const index: number[] = [];
+	for (let i = 0; i < steps; i++)
+		index.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+	const geometry = new THREE.BufferGeometry();
+	geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+	geometry.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
+	geometry.setIndex(index);
+	return geometry;
+}
+
+function volcano(colour: string, glow: string, random: () => number): Volcano {
 	const group = new THREE.Group();
+	const { top, bottom, height } = VOLCANO;
 	const cone = new THREE.Mesh(
-		new THREE.CylinderGeometry(0.9, 4.2, 4.2, 10, 1, true),
+		new THREE.CylinderGeometry(top, bottom, height, 12, 1, true),
 		lambert(colour)
 	);
-	cone.position.y = 2.1;
+	cone.position.y = height / 2;
 	group.add(cone);
-	const lava = new THREE.Mesh(
-		new THREE.CircleGeometry(0.9, 10),
-		new THREE.MeshBasicMaterial({ color: glow })
+	const rim = new THREE.Mesh(new THREE.TorusGeometry(top, 0.13, 5, 12), lambert(colour));
+	rim.rotation.x = Math.PI / 2;
+	rim.position.y = height;
+	group.add(rim);
+	const lava = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+	for (const [angle, length] of [
+		[-0.35, 0.55],
+		[0.12, 0.38],
+		[0.5, 0.48]
+	])
+		group.add(new THREE.Mesh(lavaStream(angle, length, random), lava));
+	const fire = new THREE.Sprite(
+		new THREE.SpriteMaterial({
+			map: glowTexture(),
+			color: glow,
+			blending: THREE.AdditiveBlending,
+			depthWrite: false,
+			transparent: true,
+			opacity: 0.55
+		})
 	);
-	lava.rotation.x = -Math.PI / 2;
-	lava.position.y = 4.15;
-	group.add(lava);
-	return group;
+	fire.scale.setScalar(3.2);
+	fire.position.y = height + 0.35;
+	group.add(fire);
+	return { object: group, crater: new THREE.Vector3(0, height, 0), scale: 1, lava, fire };
 }
 
 function planet(colours: string[], ring: string | undefined, random: () => number) {
@@ -435,7 +736,31 @@ function igloo(colour: string) {
 	return group;
 }
 
-function build(prop: Prop, random: () => number): THREE.Object3D {
+/** How much each kind of prop sways in the wind, if it does: tall thin things the most. */
+const SWAY: Partial<Record<Prop['kind'], number>> = {
+	pine: 0.012,
+	tree: 0.016,
+	palm: 0.03,
+	reed: 0.05,
+	fern: 0.04,
+	bush: 0.012,
+	mushroom: 0.006
+};
+
+/** A prop that sways: it leans with the wind, and a little all the time, each at its own pace. */
+export type Swaying = { object: THREE.Object3D; amount: number; phase: number; pace: number };
+
+/** A planet, floating slowly up and down where it is. */
+export type Floating = { object: THREE.Object3D; y: number; phase: number };
+
+export type Props = {
+	group: THREE.Group;
+	swaying: Swaying[];
+	floating: Floating[];
+	volcano?: Volcano;
+};
+
+function build(prop: Prop, random: () => number): THREE.Object3D | Volcano {
 	switch (prop.kind) {
 		case 'pine':
 			return pine(prop.colour, prop.snow ?? false, random);
@@ -456,7 +781,7 @@ function build(prop: Prop, random: () => number): THREE.Object3D {
 		case 'mushroom':
 			return mushroom(prop.colour, random);
 		case 'volcano':
-			return volcano(prop.colour, prop.glow);
+			return volcano(prop.colour, prop.glow, random);
 		case 'planet':
 			return planet(prop.colours, prop.ring, random);
 		case 'igloo':
@@ -466,19 +791,24 @@ function build(prop: Prop, random: () => number): THREE.Object3D {
 
 /**
  * Scatters the props: most at the back, behind where the creatures go, a few at the sides in front, to frame
- * the scene. Water plants keep to the water; planets float far off in space.
+ * the scene. Water plants keep to the water; planets float far off in space. The volcano faces the children with
+ * its lava.
  */
 export function props(
 	list: SceneConfig['props'],
 	halfWidth: (z: number) => number,
 	water: SceneConfig['water'],
 	space: boolean
-) {
+): Props {
 	const group = new THREE.Group();
+	const swaying: Swaying[] = [];
+	const floating: Floating[] = [];
+	let found: Volcano | undefined;
 	const random = mulberry(41);
 	for (const prop of list ?? []) {
 		for (let i = 0; i < prop.count; i++) {
-			const object = build(prop, random);
+			const built = build(prop, random);
+			const object = built instanceof THREE.Object3D ? built : built.object;
 			let x: number;
 			let z: number;
 			let y = GROUND;
@@ -516,10 +846,39 @@ export function props(
 				x = (random() * 2 - 1) * halfWidth(z) * 1.1;
 				object.scale.setScalar(0.8 + random() * 0.9);
 			}
-			if (!(space || prop.kind === 'planet')) object.rotation.y = random() * Math.PI * 2;
+			if (prop.kind === 'volcano') {
+				// Its lava towards the children.
+				object.rotation.y = Math.atan2(-x, 14 - z);
+			} else if (!(space || prop.kind === 'planet')) object.rotation.y = random() * Math.PI * 2;
 			object.position.set(x, y, z);
 			group.add(object);
+			const amount = SWAY[prop.kind];
+			if (amount) {
+				// Leaning sideways in the world, whichever way it was turned.
+				object.rotation.order = 'ZYX';
+				swaying.push({ object, amount, phase: random() * 10, pace: 0.6 + random() * 0.5 });
+			}
+			if (prop.kind === 'planet') floating.push({ object, y, phase: random() * 10 });
+			if (!(built instanceof THREE.Object3D)) {
+				built.scale = object.scale.x;
+				built.crater.multiplyScalar(built.scale).add(object.position);
+				found ??= built;
+			}
 		}
 	}
-	return group;
+	return { group, swaying, floating, volcano: found };
+}
+
+/**
+ * The scenery's own life, every frame: props sway, more in a `wind` (a finger's or a gust's, about −4 to 4), and
+ * lean with it, and planets float up and down.
+ */
+export function stir(scenery: Props, time: number, wind: number) {
+	const strength = Math.min(1, Math.abs(wind) / 3);
+	for (const { object, amount, phase, pace } of scenery.swaying)
+		object.rotation.z =
+			amount * Math.sin(time * pace + phase) * (1 + strength * 2.5) -
+			Math.sign(wind) * strength * amount * 3.5;
+	for (const { object, y, phase } of scenery.floating)
+		object.position.y = y + Math.sin(time * 0.22 + phase) * 0.22;
 }

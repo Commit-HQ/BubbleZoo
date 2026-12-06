@@ -1,6 +1,7 @@
-// The sea's sounds, made with Web Audio from tones and noise, so there are no sound files to load: the camera's
-// click, a bubble's pop where a finger touches, a xylophone note when food is eaten, and bells when a new
-// creature arrives. Notes are from the pentatonic scale, so any of them together sound right. Browser-only.
+// The worlds' sounds, made with Web Audio from tones and noise, so there are no sound files to load: the
+// camera's click, a bubble's pop where a finger touches, a xylophone note when food is eaten, bells when a new
+// creature arrives, each creature's plays, and what happens now and then: sleigh bells, a whale's song, a
+// volcano's rumble. Notes are from the pentatonic scale, so any of them together sound right. Browser-only.
 
 /** Safari's audio session, which other browsers don't have. 'playback' plays even with an iPad's ringer off. */
 type AudioSession = { type: string };
@@ -544,6 +545,393 @@ export function twinkle() {
 	try {
 		run(0.2, 10, 6, 0.05, { gain: 0.08 });
 		run(1.25, 12, 6, 0.05, { gain: 0.08 });
+	} catch {
+		// Silence is fine.
+	}
+}
+
+// The sounds of what happens now and then in a world (src/lib/land/happenings.ts, src/lib/sea/happenings.ts):
+// quiet while far off, louder when a child touches it.
+
+/** Filtered noise that swells in over `rise` seconds, holds, and fades over `fall`: wind, rain, a burner. */
+function swell(
+	output: AudioContext,
+	start: number,
+	length: number,
+	{
+		type = 'bandpass',
+		from,
+		to,
+		q = 0.8,
+		gain,
+		rise = length / 3,
+		fall = length / 3
+	}: {
+		type?: BiquadFilterType;
+		from: number;
+		to: number;
+		q?: number;
+		gain: number;
+		rise?: number;
+		fall?: number;
+	}
+) {
+	const source = noiseFrom(output);
+	const filter = output.createBiquadFilter();
+	filter.type = type;
+	filter.Q.value = q;
+	filter.frequency.setValueAtTime(from, start);
+	filter.frequency.exponentialRampToValueAtTime(to, start + length);
+	const volume = output.createGain();
+	volume.gain.setValueAtTime(0.0001, start);
+	volume.gain.exponentialRampToValueAtTime(gain, start + rise);
+	volume.gain.setValueAtTime(gain, start + length - fall);
+	volume.gain.exponentialRampToValueAtTime(0.0001, start + length);
+	source.connect(filter).connect(volume).connect(output.destination);
+	source.start(start);
+	source.stop(start + length + 0.02);
+}
+
+/** A tiny bell, as on a sleigh's harness: a high note and two of its overtones, quickly gone. */
+function tinkle(
+	output: AudioContext,
+	to: AudioNode,
+	when: number,
+	frequency: number,
+	gain: number
+) {
+	for (const [ratio, part] of [
+		[1, 1],
+		[2.32, 0.4],
+		[4.1, 0.15]
+	]) {
+		const oscillator = output.createOscillator();
+		oscillator.frequency.value = frequency * ratio;
+		const volume = output.createGain();
+		volume.gain.setValueAtTime(0.0001, when);
+		volume.gain.exponentialRampToValueAtTime(gain * part, when + 0.004);
+		volume.gain.exponentialRampToValueAtTime(0.0001, when + 0.22 / ratio);
+		oscillator.connect(volume).connect(to);
+		oscillator.start(when);
+		oscillator.stop(when + 0.25);
+	}
+}
+
+/** Sleigh bells, shaken with every stride for `length` seconds, coming closer and going away again. */
+export function jingle(length = 6, gain = 0.05) {
+	try {
+		const output = audio();
+		const start = output.currentTime;
+		const bus = output.createGain();
+		bus.gain.setValueAtTime(0.0001, start);
+		bus.gain.exponentialRampToValueAtTime(1, start + Math.min(1.5, length / 3));
+		bus.gain.setValueAtTime(1, start + length * 0.65);
+		bus.gain.exponentialRampToValueAtTime(0.0001, start + length);
+		bus.connect(output.destination);
+		for (let at = 0; at < length; at += 0.27)
+			for (let k = 0; k < 2; k++)
+				tinkle(
+					output,
+					bus,
+					start + at + k * 0.045 + Math.random() * 0.02,
+					2300 + Math.random() * 1300,
+					gain
+				);
+	} catch {
+		// Silence is fine.
+	}
+}
+
+/** A whale's song: two long, low calls that slide up and down, as if from far away. */
+export function whaleSong(gain = 0.08) {
+	try {
+		const output = audio();
+		const start = output.currentTime;
+		const filter = output.createBiquadFilter();
+		filter.type = 'lowpass';
+		filter.frequency.value = 1100;
+		filter.connect(output.destination);
+		const calls: [number, number, [number, number][]][] = [
+			[
+				0,
+				2.8,
+				[
+					[0, 150],
+					[0.9, 290],
+					[2.2, 190],
+					[2.8, 120]
+				]
+			],
+			[
+				3.4,
+				2.2,
+				[
+					[0, 240],
+					[1.2, 170],
+					[2.2, 260]
+				]
+			]
+		];
+		for (const [at, length, glide] of calls) {
+			const when = start + at;
+			const oscillator = output.createOscillator();
+			oscillator.type = 'triangle';
+			oscillator.frequency.setValueAtTime(glide[0][1], when);
+			for (const [t, frequency] of glide.slice(1))
+				oscillator.frequency.exponentialRampToValueAtTime(frequency, when + t);
+			const wobble = output.createOscillator();
+			wobble.frequency.value = 4.5;
+			const depth = output.createGain();
+			depth.gain.value = 5;
+			wobble.connect(depth).connect(oscillator.frequency);
+			const volume = output.createGain();
+			volume.gain.setValueAtTime(0.0001, when);
+			volume.gain.exponentialRampToValueAtTime(gain, when + 0.6);
+			volume.gain.setValueAtTime(gain, when + length - 0.7);
+			volume.gain.exponentialRampToValueAtTime(0.0001, when + length);
+			oscillator.connect(volume).connect(filter);
+			for (const source of [oscillator, wobble]) {
+				source.start(when);
+				source.stop(when + length + 0.05);
+			}
+		}
+	} catch {
+		// Silence is fine.
+	}
+}
+
+/** A volcano erupting: a deep rumble that grows, three booms, and the crackle of flying lava. */
+export function rumble(gain = 0.3) {
+	try {
+		const output = audio();
+		const start = output.currentTime;
+		swell(output, start, 4.5, {
+			type: 'lowpass',
+			from: 180,
+			to: 90,
+			q: 0.7,
+			gain,
+			rise: 0.8,
+			fall: 2.5
+		});
+		for (const at of [0.7, 1.2, 2.0])
+			thump(output, at, { frequency: 52, gain: gain * 1.5, length: 0.7 });
+		swell(output, start + 0.8, 2.6, {
+			from: 2400,
+			to: 1200,
+			q: 1.5,
+			gain: gain * 0.12,
+			rise: 0.2,
+			fall: 1.4
+		});
+	} catch {
+		// Silence is fine.
+	}
+}
+
+/** A fish jumping out of the water, `out`, or falling back in: a little rising plip, or a plop and a splash. */
+export function splash(out: boolean, gain = 0.1) {
+	try {
+		const output = audio();
+		const start = output.currentTime;
+		const oscillator = output.createOscillator();
+		oscillator.frequency.setValueAtTime(out ? 500 : 1000, start);
+		oscillator.frequency.exponentialRampToValueAtTime(out ? 1300 : 260, start + 0.07);
+		const volume = output.createGain();
+		volume.gain.setValueAtTime(gain, start);
+		volume.gain.exponentialRampToValueAtTime(0.0001, start + 0.1);
+		oscillator.connect(volume).connect(output.destination);
+		oscillator.start(start);
+		oscillator.stop(start + 0.12);
+		if (!out)
+			whoosh(output, start + 0.02, 0.3, {
+				type: 'highpass',
+				from: 3000,
+				to: 1500,
+				gain: gain * 0.5
+			});
+	} catch {
+		// Silence is fine.
+	}
+}
+
+/** A stork's greeting: it clatters its beak, quick wooden knocks, `times` times over. */
+export function clatter(times = 2, gain = 0.12) {
+	try {
+		const output = audio();
+		const start = output.currentTime;
+		for (let round = 0; round < times; round++)
+			for (let i = 0; i < 12; i++) {
+				const when = start + round * 0.6 + i * 0.042;
+				const oscillator = output.createOscillator();
+				oscillator.frequency.setValueAtTime(900 + (i % 2) * 140, when);
+				const volume = output.createGain();
+				volume.gain.setValueAtTime(gain * (1 - i / 16), when);
+				volume.gain.exponentialRampToValueAtTime(0.0001, when + 0.025);
+				oscillator.connect(volume).connect(output.destination);
+				oscillator.start(when);
+				oscillator.stop(when + 0.03);
+			}
+	} catch {
+		// Silence is fine.
+	}
+}
+
+/** Wild geese calling: a few honks, nasal and friendly, one after another. */
+export function honk(times = 3, gain = 0.07) {
+	try {
+		const output = audio();
+		const start = output.currentTime;
+		for (let i = 0; i < times; i++) {
+			const when = start + i * 0.32 + Math.random() * 0.08;
+			const pitch = 330 + Math.random() * 90;
+			const oscillator = output.createOscillator();
+			oscillator.type = 'sawtooth';
+			oscillator.frequency.setValueAtTime(pitch, when);
+			oscillator.frequency.linearRampToValueAtTime(pitch * 1.12, when + 0.06);
+			oscillator.frequency.linearRampToValueAtTime(pitch * 0.92, when + 0.2);
+			const filter = output.createBiquadFilter();
+			filter.type = 'bandpass';
+			filter.frequency.value = 1100;
+			filter.Q.value = 2.2;
+			const volume = output.createGain();
+			volume.gain.setValueAtTime(0.0001, when);
+			volume.gain.exponentialRampToValueAtTime(gain, when + 0.02);
+			volume.gain.exponentialRampToValueAtTime(0.0001, when + 0.22);
+			oscillator.connect(filter).connect(volume).connect(output.destination);
+			oscillator.start(when);
+			oscillator.stop(when + 0.24);
+		}
+	} catch {
+		// Silence is fine.
+	}
+}
+
+/** Pterosaurs calling: high, gliding cries, a little wild but not scary. */
+export function screech(times = 2, gain = 0.06) {
+	try {
+		const output = audio();
+		const start = output.currentTime;
+		for (let i = 0; i < times; i++) {
+			const when = start + i * 0.45;
+			const oscillator = output.createOscillator();
+			oscillator.type = 'triangle';
+			oscillator.frequency.setValueAtTime(1500, when);
+			oscillator.frequency.exponentialRampToValueAtTime(2100, when + 0.08);
+			oscillator.frequency.exponentialRampToValueAtTime(900, when + 0.38);
+			const volume = output.createGain();
+			volume.gain.setValueAtTime(0.0001, when);
+			volume.gain.exponentialRampToValueAtTime(gain, when + 0.03);
+			volume.gain.exponentialRampToValueAtTime(0.0001, when + 0.4);
+			oscillator.connect(volume).connect(output.destination);
+			oscillator.start(when);
+			oscillator.stop(when + 0.42);
+		}
+	} catch {
+		// Silence is fine.
+	}
+}
+
+/** A gust of wind, rising and falling for `length` seconds. */
+export function gust(length = 4, gain = 0.05) {
+	try {
+		const output = audio();
+		swell(output, output.currentTime, length, { from: 350, to: 900, q: 0.7, gain });
+	} catch {
+		// Silence is fine.
+	}
+}
+
+/** Rain on the leaves and the water, soft, for `length` seconds. */
+export function rain(length = 10, gain = 0.035) {
+	try {
+		const output = audio();
+		swell(output, output.currentTime, length, {
+			type: 'highpass',
+			from: 2500,
+			to: 2200,
+			q: 0.5,
+			gain,
+			rise: 2,
+			fall: 3
+		});
+	} catch {
+		// Silence is fine.
+	}
+}
+
+/** A hot air balloon's burner: a roaring whoosh of flame. */
+export function burner(length = 1.2, gain = 0.12) {
+	try {
+		const output = audio();
+		swell(output, output.currentTime, length, {
+			from: 500,
+			to: 700,
+			q: 0.6,
+			gain,
+			rise: 0.08,
+			fall: length / 2
+		});
+	} catch {
+		// Silence is fine.
+	}
+}
+
+/** A big gentle creature's call, from far away, and a little one's answer, higher. */
+export function call(gain = 0.12) {
+	try {
+		const output = audio();
+		const start = output.currentTime;
+		for (const [at, low, high, length, volume] of [
+			[0, 85, 140, 1.4, gain],
+			[1.5, 220, 330, 0.7, gain * 0.7]
+		]) {
+			const when = start + at;
+			const oscillator = output.createOscillator();
+			oscillator.type = 'triangle';
+			oscillator.frequency.setValueAtTime(low, when);
+			oscillator.frequency.exponentialRampToValueAtTime(high, when + length * 0.4);
+			oscillator.frequency.exponentialRampToValueAtTime(low * 0.9, when + length);
+			const filter = output.createBiquadFilter();
+			filter.type = 'lowpass';
+			filter.frequency.value = 900;
+			const envelope = output.createGain();
+			envelope.gain.setValueAtTime(0.0001, when);
+			envelope.gain.exponentialRampToValueAtTime(volume, when + 0.15);
+			envelope.gain.exponentialRampToValueAtTime(0.0001, when + length);
+			oscillator.connect(filter).connect(envelope).connect(output.destination);
+			oscillator.start(when);
+			oscillator.stop(when + length + 0.05);
+		}
+	} catch {
+		// Silence is fine.
+	}
+}
+
+/** Distant footsteps of something very big: soft, deep thuds, `count` of them `every` seconds apart. */
+export function footsteps(count = 4, every = 0.9, gain = 0.12) {
+	try {
+		const output = audio();
+		for (let i = 0; i < count; i++) thump(output, i * every, { frequency: 48, gain, length: 0.35 });
+	} catch {
+		// Silence is fine.
+	}
+}
+
+/** A rainbow touched: its seven colours as seven bell notes, up the scale. */
+export function rainbowNotes() {
+	try {
+		run(0, 5, 7, 0.11, { gain: 0.1 });
+	} catch {
+		// Silence is fine.
+	}
+}
+
+/** A present opening: a pop and three bells, up. */
+export function present() {
+	try {
+		pop();
+		run(0.08, 7, 3, 0.09, { gain: 0.12 });
 	} catch {
 		// Silence is fine.
 	}

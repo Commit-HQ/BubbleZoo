@@ -1,6 +1,7 @@
-// The sea, BubbleZoo's first world, filling the smart board's screen: the Three.js scene, the creatures, food
-// and touches from several fingers at once. Touching the water drops food (holding drops more), dragging
-// makes a current, and touching a creature makes it react.
+// The sea, BubbleZoo's first world, filling the smart board's screen: the Three.js scene, the creatures, food,
+// what happens now and then (a whale, a school of fish), and touches from several fingers at once. Touching the
+// water drops food (holding drops more), dragging makes a current, and touching a creature, the whale or the
+// school makes it react.
 
 import * as THREE from 'three';
 import {
@@ -14,9 +15,11 @@ import {
 	twinkle,
 	wake
 } from '#lib/media/sound.ts';
+import type { HappeningKind } from '#lib/worlds/happenings.ts';
 import { goingHome, makingWay, ROOM, type Keepsake } from '#lib/worlds/room.ts';
 import { Creature, DEPTH, type Food, type Tank } from './creature.ts';
 import { Effects } from './fx.ts';
+import { Happenings, type Host } from './happenings.ts';
 import { buildShape, type Shape } from './mesh.ts';
 import { Ocean } from './ocean.ts';
 import { fakeColouring, finish, mulberry, nameSprite, toTexture } from './paint.ts';
@@ -58,7 +61,7 @@ type Finger = {
 	nextDrop: number;
 };
 
-export class Aquarium implements Tank {
+export class Aquarium implements Tank, Host {
 	readonly renderer: THREE.WebGLRenderer;
 	readonly scene = new THREE.Scene();
 	readonly camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 120);
@@ -75,7 +78,8 @@ export class Aquarium implements Tank {
 	/** The drawing each child's creature came from, to bring it back when the sea opens again. */
 	private readonly drawings = new Map<Creature, Drawing>();
 	private readonly ocean = new Ocean();
-	private readonly effects = new Effects(water);
+	readonly effects = new Effects(water);
+	private readonly happenings: Happenings;
 	private readonly shapes = new Map<SpeciesId, Shape>();
 	private readonly fingers = new Map<number, Finger>();
 	private readonly raycaster = new THREE.Raycaster();
@@ -106,6 +110,7 @@ export class Aquarium implements Tank {
 		this.camera.position.set(0, 0.4, CAMERA_Z);
 		this.camera.lookAt(0, 0, 0);
 		this.scene.add(this.ocean.group, this.effects.points);
+		this.happenings = new Happenings(this);
 		canvas.addEventListener('pointerdown', this.down);
 		canvas.addEventListener('pointermove', this.move);
 		canvas.addEventListener('pointerup', this.up);
@@ -175,6 +180,21 @@ export class Aquarium implements Tank {
 
 	get isReady() {
 		return this.ready;
+	}
+
+	/** Makes a whale or a school of fish come by now, for trying it out (`window.sea.happen('whale')`). */
+	happen(kind: HappeningKind) {
+		this.happenings.start(kind);
+	}
+
+	// Host: what the happenings ask of the sea.
+	screen() {
+		const rect = this.renderer.domElement.getBoundingClientRect();
+		return { width: rect.width, height: rect.height };
+	}
+
+	hear(sound: () => void) {
+		if (this.sound) this.safe(sound);
 	}
 
 	/** Half the width of the visible sea at depth z. */
@@ -411,6 +431,8 @@ export class Aquarium implements Tank {
 			// A surprise has a sound of its own; an everyday play, a bubble's pop.
 			const surprise = hit.creature.react(hit.point, this);
 			if (this.sound) this.safe(surprise ? SURPRISE_SOUNDS[surprise] : pop);
+		} else if (this.happenings.touch(x, y)) {
+			finger.mode = 'creature';
 		} else {
 			this.dropFood(world);
 			this.effects.ring(world);
@@ -539,6 +561,7 @@ export class Aquarium implements Tank {
 			this.creatures[i].dispose();
 			this.creatures.splice(i, 1);
 		}
+		this.happenings.update(dt);
 		this.effects.update(dt, this.time, this.food);
 		this.ocean.update(dt);
 	}
@@ -549,6 +572,7 @@ export class Aquarium implements Tank {
 		this.resizeObserver.disconnect();
 		for (const creature of this.creatures) creature.dispose();
 		for (const shape of this.shapes.values()) shape.geometry.dispose();
+		this.happenings.dispose();
 		this.ocean.dispose();
 		this.effects.dispose();
 		this.renderer.dispose();

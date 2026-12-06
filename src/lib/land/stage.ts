@@ -1,7 +1,8 @@
 // A land world on the whole screen of a smart board, built from its plain
-// description (src/lib/worlds): the scenery, the creatures, food, and many fingers at once. Touching the ground
-// or the sky drops food (holding drops more), dragging makes a wind, and touching a creature makes it play.
-// It works as the sea's Aquarium does, so the page can hold either.
+// description (src/lib/worlds): the scenery, the creatures, food, what happens now and then, and many fingers at
+// once. Touching the ground or the sky drops food (holding drops more), dragging makes a wind, touching a
+// creature makes it play, and touching a comet, a sleigh or the volcano makes something happen. It works as the
+// sea's Aquarium does, so the page can hold either.
 
 import * as THREE from 'three';
 import {
@@ -28,11 +29,24 @@ import {
 } from '#lib/media/sound.ts';
 import { buildShape, type Shape } from '#lib/sea/mesh.ts';
 import { fakeColouring, finish, mulberry, nameSprite, toTexture } from '#lib/sea/paint.ts';
+import type { HappeningKind } from '#lib/worlds/happenings.ts';
 import { goingHome, makingWay, ROOM, type Keepsake } from '#lib/worlds/room.ts';
 import type { LandSpecies, LandWorld, Reaction } from '#lib/worlds/types.ts';
 import { Critter, DEPTH, type Field } from './critter.ts';
+import { Happenings, type Host } from './happenings.ts';
 import { Kind, Particles, type Food } from './particles.ts';
-import { GROUND, ground, hills, props, sky, water } from './scenery.ts';
+import {
+	Clouds,
+	GROUND,
+	ground,
+	hills,
+	props,
+	sky,
+	stir,
+	water,
+	type Props,
+	type Sky
+} from './scenery.ts';
 
 const FOV = 40;
 const CAMERA_Z = 14;
@@ -66,10 +80,11 @@ const driftKinds = {
 	fireflies: Kind.Firefly,
 	stars: Kind.Star,
 	dust: Kind.Dust,
-	embers: Kind.Ember
+	embers: Kind.Ember,
+	butterflies: Kind.Butterfly
 } as const;
 
-export class Stage implements Field {
+export class Stage implements Field, Host {
 	readonly renderer: THREE.WebGLRenderer;
 	readonly scene = new THREE.Scene();
 	readonly camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 160);
@@ -78,6 +93,11 @@ export class Stage implements Field {
 	readonly particles: Particles;
 	readonly ground: number | undefined;
 	readonly water: [number, number] | undefined;
+	readonly sky: Sky;
+	readonly clouds: Clouds | undefined;
+	readonly props: Props;
+	readonly lights: { ambient: THREE.HemisphereLight; sun: THREE.DirectionalLight };
+	private readonly happenings: Happenings;
 	time = 0;
 	sound = true;
 	/** How many of the children's creatures it holds, as a grown-up chose (src/lib/worlds/room.ts). */
@@ -130,13 +150,17 @@ export class Stage implements Field {
 			: undefined;
 		this.fog = new THREE.Color(config.fog);
 		this.scene.fog = new THREE.Fog(this.fog, 18, 60);
-		this.scene.background = sky(config.sky, Boolean(config.ground));
-		this.scene.add(
-			new THREE.HemisphereLight(config.light.ambient, config.ground?.far ?? '#202040', 1.6)
+		this.sky = sky(config.sky, Boolean(config.ground));
+		this.scene.add(this.sky.mesh);
+		const ambient = new THREE.HemisphereLight(
+			config.light.ambient,
+			config.ground?.far ?? '#202040',
+			1.6
 		);
 		const sun = new THREE.DirectionalLight(config.light.colour, 1.6);
 		sun.position.set(...config.light.sun);
-		this.scene.add(sun);
+		this.scene.add(ambient, sun);
+		this.lights = { ambient, sun };
 
 		if (this.ground === undefined) {
 			this.camera.position.set(0, 0, CAMERA_Z);
@@ -154,10 +178,19 @@ export class Stage implements Field {
 			this.waterMesh = water(config.water, this.fog);
 			this.scenery.add(this.waterMesh);
 		}
-		this.scenery.add(
-			props(config.props, (z) => this.halfWidth(z), config.water, this.ground === undefined)
+		this.props = props(
+			config.props,
+			(z) => this.halfWidth(z),
+			config.water,
+			this.ground === undefined
 		);
+		this.scenery.add(this.props.group);
 		this.scene.add(this.scenery);
+		this.clouds = config.sky.clouds
+			? new Clouds(config.sky.clouds, (z) => this.halfWidth(z))
+			: undefined;
+		if (this.clouds) this.scene.add(this.clouds.group);
+		this.happenings = new Happenings(this, config.happenings ?? []);
 
 		this.particles = new Particles(this.fog, 18, 50);
 		this.scene.add(this.particles.points);
@@ -215,6 +248,25 @@ export class Stage implements Field {
 
 	get isReady() {
 		return this.ready;
+	}
+
+	/** Makes one of the world's happenings happen now, for trying it out (`window.sea.happen('comet')`). */
+	happen(kind: HappeningKind) {
+		this.happenings.start(kind);
+	}
+
+	// Host: what the happenings ask of the world.
+	screen() {
+		const rect = this.renderer.domElement.getBoundingClientRect();
+		return { width: rect.width, height: rect.height };
+	}
+
+	shapeOf(species: string) {
+		return this.shapes.get(species);
+	}
+
+	hear(sound: () => void) {
+		this.safe(sound);
 	}
 
 	private make(
@@ -453,7 +505,7 @@ export class Stage implements Field {
 		}
 	}
 
-	private dropFood(at: THREE.Vector3, count = 3) {
+	dropFood(at: THREE.Vector3, count = 3) {
 		const { food } = this.world.touch;
 		const kind =
 			food.look === 'carrot'
@@ -489,9 +541,11 @@ export class Stage implements Field {
 		const drift = this.world.scene.drift;
 		if (!drift) return;
 		const kind = driftKinds[drift.kind];
+		const butterflies = drift.kind === 'butterflies';
 		for (let i = 0; i < drift.count; i++) {
-			const z = -12 + Math.random() * 15;
-			const [low, high] = this.airBand();
+			const z = butterflies ? -6 + Math.random() * 10 : -12 + Math.random() * 15;
+			// Butterflies keep low, over the grass.
+			const [low, high] = butterflies ? [GROUND + 0.5, GROUND + 3] : this.airBand();
 			const position = new THREE.Vector3(
 				(Math.random() * 2 - 1) * this.halfWidth(z),
 				low + Math.random() * (high - low),
@@ -506,7 +560,9 @@ export class Stage implements Field {
 							? 0.3
 							: drift.kind === 'snow'
 								? 0.14 + Math.random() * 0.1
-								: 0.16,
+								: butterflies
+									? 0.42 + Math.random() * 0.16
+									: 0.16,
 				velocity: new THREE.Vector3(
 					0,
 					drift.kind === 'snow'
@@ -524,7 +580,9 @@ export class Stage implements Field {
 						? 0.4
 						: drift.kind === 'fireflies'
 							? 0.3
-							: 0
+							: butterflies
+								? 0.9
+								: 0
 			});
 		}
 	}
@@ -589,6 +647,8 @@ export class Stage implements Field {
 		if (hit) {
 			finger.mode = 'creature';
 			hit.critter.react(hit.point, this);
+		} else if (this.happenings.touch(x, y)) {
+			finger.mode = 'creature';
 		} else {
 			this.dropFood(world);
 			this.burst(world, 6);
@@ -635,6 +695,15 @@ export class Stage implements Field {
 		this.renderer.setSize(width, height, false);
 		const tanHalf = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
 		this.particles.setScale((height * ratio) / (2 * tanHalf));
+		const { uniforms } = this.sky;
+		uniforms.uAspect.value = this.camera.aspect;
+		uniforms.uPixels.value = height * ratio;
+		// Where the horizon is on the screen: far ahead, at the camera's height.
+		this.camera.updateMatrixWorld();
+		uniforms.uHorizonY.value =
+			this.ground === undefined
+				? -1
+				: new THREE.Vector3(0, this.camera.position.y, -1000).project(this.camera).y;
 	}
 
 	/** Lowers the resolution when the board can't keep up, and raises it again when it can. */
@@ -708,9 +777,14 @@ export class Stage implements Field {
 			this.critters[i].dispose();
 			this.critters.splice(i, 1);
 		}
+		this.happenings.update(dt);
+		const wind = this.particles.wind.x;
 		this.particles.wind.multiplyScalar(Math.exp(-dt * 0.8));
 		this.particles.update(dt, this.time, this.food);
 		this.keepDrift();
+		this.sky.uniforms.uTime.value = this.time;
+		this.clouds?.update(dt, wind);
+		stir(this.props, this.time, wind);
 		// A roar shakes the world for a moment.
 		this.shake = Math.max(0, this.shake - dt);
 		this.scenery.position.set(
@@ -724,6 +798,8 @@ export class Stage implements Field {
 		this.disposed = true;
 		cancelAnimationFrame(this.frame);
 		this.resizeObserver.disconnect();
+		this.happenings.dispose();
+		this.clouds?.dispose();
 		for (const critter of this.critters) critter.dispose();
 		for (const shape of this.shapes.values()) shape.geometry.dispose();
 		this.particles.dispose();
@@ -734,7 +810,6 @@ export class Stage implements Field {
 				for (const m of Array.isArray(material) ? material : [material]) m.dispose();
 			}
 		});
-		(this.scene.background as THREE.Texture | null)?.dispose();
 		this.renderer.dispose();
 		this.renderer.domElement.remove();
 	}
