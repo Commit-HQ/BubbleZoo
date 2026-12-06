@@ -84,6 +84,7 @@ void main() {
 
 const fragmentShader = /* glsl */ `
 uniform vec3 uFog;
+uniform float uNight;
 varying float vKind;
 varying float vAlpha;
 varying float vSpin;
@@ -176,6 +177,9 @@ void main() {
 	}
 	alpha *= vAlpha;
 	if (alpha < 0.01) discard;
+	// At night what doesn't shine by itself goes dim and blue; fireflies, stars, sparkles, hearts and embers shine on.
+	bool shines = (k > 1.5 && k < 5.5) || (k > 9.5 && k < 10.5);
+	if (!shines) colour *= mix(vec3(1.0), vec3(0.4, 0.46, 0.68), uNight);
 	gl_FragColor = vec4(mix(colour, uFog, vFog * 0.8), alpha);
 	#include <colorspace_fragment>
 }
@@ -210,6 +214,8 @@ export class Particles {
 			uniforms: {
 				uScale: { value: 500 },
 				uFog: { value: fog },
+				/** Night, from 0 to 1, which dims what doesn't shine by itself. */
+				uNight: { value: 0 },
 				uFogNear: { value: near },
 				uFogFar: { value: far }
 			},

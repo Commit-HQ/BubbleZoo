@@ -383,6 +383,11 @@ export class Happenings {
 			}
 	}
 
+	/** Keeps the whale away for `seconds` from now, while the children make something together. */
+	hush(seconds: number) {
+		this.schedule.quiet = Math.max(this.schedule.quiet, this.time + seconds);
+	}
+
 	/** Starts a happening now, for trying it out (`window.sea.happen('whale')`). */
 	start(kind: HappeningKind) {
 		began(this.schedule, kind, this.time);

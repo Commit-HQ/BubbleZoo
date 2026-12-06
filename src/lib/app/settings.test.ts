@@ -12,7 +12,8 @@ it('starts with the defaults, on a device that has kept nothing', () => {
 		follow: true,
 		arrows: false,
 		room: 24,
-		size: 'medium'
+		size: 'medium',
+		together: 'medium'
 	});
 });
 
@@ -24,7 +25,8 @@ it('reads back what was chosen', () => {
 		follow: false,
 		arrows: true,
 		room: 36 as const,
-		size: 'small' as const
+		size: 'small' as const,
+		together: 'off' as const
 	};
 	expect(readSettings(JSON.stringify(chosen))).toEqual(chosen);
 });
@@ -39,7 +41,8 @@ it('takes the default for anything it doesn’t understand', () => {
 				follow: 'yes',
 				arrows: 1,
 				room: 25,
-				size: 'toString'
+				size: 'toString',
+				together: 'toString'
 			})
 		)
 	).toEqual(defaults);

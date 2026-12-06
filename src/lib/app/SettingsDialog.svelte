@@ -9,6 +9,7 @@
 	import Choice from './Choice.svelte';
 	import Gate from './Gate.svelte';
 	import { ROOMS, SIZES, type Size } from '#lib/worlds/room.ts';
+	import { SENSITIVITIES } from '#lib/worlds/together.ts';
 	import type { Settings } from './settings.ts';
 	import Switch from './Switch.svelte';
 	import WorldChoice from './WorldChoice.svelte';
@@ -147,6 +148,14 @@
 					onchange={(size) => onchange({ ...settings, size })}
 				/>
 			</div>
+			<Choice
+				name="together"
+				legend={t.settings.together.title}
+				hint={t.settings.together.hint}
+				options={SENSITIVITIES.map((value) => ({ value, label: t.settings.together[value] }))}
+				value={settings.together}
+				onchange={(together) => onchange({ ...settings, together })}
+			/>
 			<Switch
 				title={t.settings.sounds.title}
 				hint={t.settings.sounds.hint}

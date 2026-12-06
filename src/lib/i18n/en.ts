@@ -300,6 +300,14 @@ export const en = {
 				large: 'Large',
 				hint: 'Smaller creatures leave room for more on a big board; bigger ones are easier to see on a small screen.'
 			},
+			together: {
+				title: 'All together',
+				off: 'Off',
+				easy: 'Easy',
+				medium: 'Medium',
+				hard: 'Hard',
+				hint: 'When the children all drag across the board, a storm comes; when they all tap, something wonderful happens in the world. Easy takes two children, hard takes more, spread along the board. Off keeps the world calm.'
+			},
 			sounds: {
 				title: 'Sounds',
 				hint: 'A pop where a finger touches, bells for a new creature, and the camera’s click.'

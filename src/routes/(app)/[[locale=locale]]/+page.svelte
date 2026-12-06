@@ -92,6 +92,7 @@
 			scene = created;
 			created.sound = settings.sounds;
 			created.room = settings.room;
+			created.together.sensitivity = settings.together;
 			created.sizeCreatures(SIZES[settings.size]);
 			// For trying things in the browser's console during development (docs/development.md).
 			if (import.meta.env.DEV) (window as unknown as { sea: unknown }).sea = created;
@@ -171,6 +172,7 @@
 		if (scene) {
 			scene.sound = next.sounds;
 			scene.room = next.room;
+			scene.together.sensitivity = next.together;
 			if (next.size !== before.size) scene.sizeCreatures(SIZES[next.size]);
 		}
 		if (next.world !== before.world) void open(next.world);

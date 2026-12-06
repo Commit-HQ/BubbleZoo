@@ -1,8 +1,9 @@
 // A land world on the whole screen of a smart board, built from its plain
 // description (src/lib/worlds): the scenery, the creatures, food, what happens now and then, and many fingers at
 // once. Touching the ground or the sky drops food (holding drops more), dragging makes a wind, touching a
-// creature makes it play, and touching a comet, a sleigh or the volcano makes something happen. It works as the
-// sea's Aquarium does, so the page can hold either.
+// creature makes it play, and touching a comet, a sleigh or the volcano makes something happen. When the whole
+// group drags, or taps, the world makes a storm or its wonder (together/). It works as the sea's Aquarium does,
+// so the page can hold either.
 
 import * as THREE from 'three';
 import {
@@ -31,9 +32,11 @@ import { buildShape, type Shape } from '#lib/sea/mesh.ts';
 import { fakeColouring, finish, mulberry, nameSprite, toTexture } from '#lib/sea/paint.ts';
 import type { HappeningKind } from '#lib/worlds/happenings.ts';
 import { goingHome, makingWay, ROOM, type Keepsake } from '#lib/worlds/room.ts';
+import { Together } from '#lib/worlds/together.ts';
 import type { LandSpecies, LandWorld, Reaction } from '#lib/worlds/types.ts';
 import { Critter, DEPTH, type Field } from './critter.ts';
 import { Happenings, type Host } from './happenings.ts';
+import { Mood } from './mood.ts';
 import { Kind, Particles, type Food } from './particles.ts';
 import {
 	Clouds,
@@ -47,10 +50,19 @@ import {
 	type Props,
 	type Sky
 } from './scenery.ts';
+import { gatherings, quietly } from './together/index.ts';
 
 const FOV = 40;
 const CAMERA_Z = 14;
 const FOOD_Z = 0.5;
+
+// What the world turns towards as it gets dark (mood.ts): moonlight, the night's fog, hills and water.
+const MOON = new THREE.Color('#7d8fd6');
+const MOON_AMBIENT = new THREE.Color('#33406e');
+const STORM_FOG = new THREE.Color('#8f99a6');
+const NIGHT_FOG = new THREE.Color('#141b38');
+const NIGHT_TINT = new THREE.Color('#27325f');
+const NIGHT_WATER = new THREE.Color('#122046');
 
 /** A drawing that came from the camera (or was coloured by the computer). */
 export type Drawing = {
@@ -97,7 +109,23 @@ export class Stage implements Field, Host {
 	readonly clouds: Clouds | undefined;
 	readonly props: Props;
 	readonly lights: { ambient: THREE.HemisphereLight; sun: THREE.DirectionalLight };
+	/** How dark the world is: grey under clouds, or night. */
+	readonly mood = new Mood();
+	/** What the children make together: a storm when they all drag, the world's wonder when they all tap. */
+	readonly together: Together;
 	private readonly happenings: Happenings;
+	/** The mood as the world last showed it, to show it again only when it changes. */
+	private shown = { dim: 0, night: 0 };
+	/** The world's lights, fog and water as they are by day, which the mood darkens. */
+	private readonly daylight: {
+		ambient: number;
+		sun: number;
+		sky: THREE.Color;
+		fog: THREE.Color;
+		water?: THREE.Color;
+	};
+	/** Scenery that isn't lit (the hills), which the mood darkens by its colour. */
+	private readonly unlit: THREE.MeshBasicMaterial[] = [];
 	time = 0;
 	sound = true;
 	/** How many of the children's creatures it holds, as a grown-up chose (src/lib/worlds/room.ts). */
@@ -173,7 +201,14 @@ export class Stage implements Field, Host {
 		this.camera.updateProjectionMatrix();
 
 		if (config.ground) this.scenery.add(ground(config.ground));
-		if (config.hills) this.scenery.add(hills(config.hills));
+		if (config.hills) {
+			const rows = hills(config.hills);
+			rows.traverse((object) => {
+				const { material } = object as THREE.Mesh;
+				if (material instanceof THREE.MeshBasicMaterial) this.unlit.push(material);
+			});
+			this.scenery.add(rows);
+		}
 		if (config.water) {
 			this.waterMesh = water(config.water, this.fog);
 			this.scenery.add(this.waterMesh);
@@ -199,6 +234,15 @@ export class Stage implements Field, Host {
 		this.particles = new Particles(this.fog, 18, 50);
 		this.scene.add(this.particles.points);
 		this.seedDrift();
+		this.daylight = {
+			ambient: ambient.intensity,
+			sun: sun.intensity,
+			sky: ambient.color.clone(),
+			fog: this.fog.clone(),
+			water: this.waterUniforms()?.uColour.value.clone()
+		};
+		// Quiet until the world's own gatherings are loaded (init).
+		this.together = new Together(quietly(), (seconds) => this.happenings.hush(seconds));
 
 		canvas.addEventListener('pointerdown', this.down);
 		canvas.addEventListener('pointermove', this.move);
@@ -216,6 +260,12 @@ export class Stage implements Field, Host {
 	 * each back where it was, or, the first time, a few coloured by the computer.
 	 */
 	async init(kept?: Keepsake<Drawing>[], samples = 6) {
+		const made = await gatherings(this);
+		if (this.disposed) {
+			for (const gathering of Object.values(made)) gathering.dispose();
+			return;
+		}
+		this.together.use(made);
 		for (const species of this.world.species) {
 			this.shapes.set(species.id, await buildShape(species));
 			if (this.disposed) return;
@@ -259,6 +309,58 @@ export class Stage implements Field, Host {
 		this.happenings.start(kind);
 	}
 
+	/** The water's paint, if the world has water. */
+	private waterUniforms() {
+		return (this.waterMesh?.material as THREE.ShaderMaterial | undefined)?.uniforms as
+			{ uColour: { value: THREE.Color } } | undefined;
+	}
+
+	/**
+	 * Shows the mood (mood.ts), when it changed: the sky greys or goes dark with stars, the clouds grey and darken,
+	 * the lights turn to moonlight, the fog, the hills and the water darken, and so do the creatures and whatever
+	 * in the air doesn't shine by itself.
+	 */
+	private shade() {
+		const { dim, night } = this.mood;
+		if (dim === this.shown.dim && night === this.shown.night) return;
+		this.shown = { dim, night };
+		const { daylight, lights } = this;
+		this.sky.uniforms.uDim.value = dim * 0.55;
+		this.sky.uniforms.uNight.value = night;
+		this.clouds?.shade(dim, night);
+		lights.ambient.intensity = daylight.ambient * (1 - 0.22 * dim) * (1 - 0.65 * night);
+		lights.ambient.color.copy(daylight.sky).lerp(MOON, night * 0.6);
+		lights.sun.intensity = daylight.sun * (1 - 0.45 * dim) * (1 - 0.9 * night);
+		// The particles and the water share this colour.
+		this.fog
+			.copy(daylight.fog)
+			.lerp(STORM_FOG, dim * 0.3)
+			.lerp(NIGHT_FOG, night * 0.85);
+		(this.scene.fog as THREE.Fog).color.copy(this.fog);
+		this.particles.material.uniforms.uNight.value = night;
+		for (const material of this.unlit)
+			material.color.setScalar(1 - 0.12 * dim).lerp(NIGHT_TINT, night * 0.9);
+		if (daylight.water)
+			this.waterUniforms()!
+				.uColour.value.copy(daylight.water)
+				.multiplyScalar(1 - 0.12 * dim)
+				.lerp(NIGHT_WATER, night * 0.85);
+		for (const critter of this.critters) this.light(critter);
+	}
+
+	/** Lights a creature as the world is lit now, by day, under clouds, or by moonlight. */
+	private light(critter: Critter) {
+		const u = critter.material.uniforms;
+		const { light } = this.world.scene;
+		const { dim, night } = this.shown;
+		u.uAmbient.value
+			.set(light.ambient)
+			.multiplyScalar(0.75 * (1 - 0.15 * dim))
+			.lerp(MOON_AMBIENT, night * 0.75);
+		u.uSunColour.value.set(light.colour).multiplyScalar((1 - 0.35 * dim) * (1 - 0.8 * night));
+		u.uFog.value.copy(this.fog);
+	}
+
 	// Host: what the happenings ask of the world.
 	screen() {
 		const rect = this.renderer.domElement.getBoundingClientRect();
@@ -280,12 +382,8 @@ export class Stage implements Field, Host {
 	) {
 		const critter = new Critter(species, this.shapes.get(species.id)!, texture, options);
 		critter.resize(this.size, true);
-		const u = critter.material.uniforms;
-		const { light } = this.world.scene;
-		u.uSun.value.set(...light.sun).normalize();
-		u.uSunColour.value.set(light.colour);
-		u.uAmbient.value.set(light.ambient).multiplyScalar(0.75);
-		u.uFog.value.copy(this.fog);
+		critter.material.uniforms.uSun.value.set(...this.world.scene.light.sun).normalize();
+		this.light(critter);
 		return critter;
 	}
 
@@ -634,6 +732,7 @@ export class Stage implements Field, Host {
 		wake();
 		this.renderer.domElement.setPointerCapture?.(event.pointerId);
 		const { x, y } = this.local(event);
+		this.together.tap(x, y, this.screen().width);
 		const hit = this.pick(x, y);
 		const world = this.worldAt(x, y);
 		const finger: Finger = {
@@ -651,7 +750,7 @@ export class Stage implements Field, Host {
 		if (hit) {
 			finger.mode = 'creature';
 			hit.critter.react(hit.point, this);
-		} else if (this.happenings.touch(x, y)) {
+		} else if (this.together.touch(x, y) || this.happenings.touch(x, y)) {
 			finger.mode = 'creature';
 		} else {
 			this.dropFood(world);
@@ -677,6 +776,8 @@ export class Stage implements Field, Host {
 					critter.nudge(force.clone().multiplyScalar(1 - d / 2.6));
 			}
 			this.particles.wind.x = THREE.MathUtils.clamp(this.particles.wind.x + delta.x * 1.5, -4, 4);
+			const { width, height } = this.screen();
+			this.together.drag(finger.x, finger.y, x, y, width, height);
 		}
 		finger.x = x;
 		finger.y = y;
@@ -782,6 +883,8 @@ export class Stage implements Field, Host {
 			this.critters.splice(i, 1);
 		}
 		this.happenings.update(dt);
+		this.together.update(dt);
+		this.shade();
 		const wind = this.particles.wind.x;
 		this.particles.wind.multiplyScalar(Math.exp(-dt * 0.8));
 		this.particles.update(dt, this.time, this.food);
@@ -803,6 +906,7 @@ export class Stage implements Field, Host {
 		cancelAnimationFrame(this.frame);
 		this.resizeObserver.disconnect();
 		this.happenings.dispose();
+		this.together.dispose();
 		this.clouds?.dispose();
 		for (const critter of this.critters) critter.dispose();
 		for (const shape of this.shapes.values()) shape.geometry.dispose();

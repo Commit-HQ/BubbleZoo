@@ -35,6 +35,7 @@ import {
 } from '#lib/worlds/happenings.ts';
 import type { Bird, Happening, LandWorld } from '#lib/worlds/types.ts';
 import type { Critter, Field } from './critter.ts';
+import type { Mood } from './mood.ts';
 import { Kind } from './particles.ts';
 import { GROUND, glowTexture, type Clouds, type Props, type Sky } from './scenery.ts';
 
@@ -46,8 +47,10 @@ export interface Host extends Field {
 	readonly sky: Sky;
 	readonly clouds: Clouds | undefined;
 	readonly props: Props;
-	/** The scene's lights, which dim under a rain cloud. */
+	/** The scene's lights. Darken the world through `mood`, which lights them and everything else. */
 	readonly lights: { ambient: THREE.HemisphereLight; sun: THREE.DirectionalLight };
+	/** How dark the world is: grey under clouds, or night (mood.ts). */
+	readonly mood: Mood;
 	/** The screen's size, in the pixels a touch is measured in. */
 	screen(): { width: number; height: number };
 	/** A species' body, for a herd's outlines. */
@@ -57,10 +60,12 @@ export interface Host extends Field {
 	dropFood(at: THREE.Vector3, count: number): void;
 	/** Plays a sound, if a grown-up left the sounds on. */
 	hear(sound: () => void): void;
+	/** Makes one of the happenings happen now, whether or not the world lists it. */
+	happen(kind: HappeningKind): void;
 }
 
 /** One happening while it's on. */
-interface Act {
+export interface Act {
 	readonly kind: HappeningKind | 'present';
 	/** Moves it on by `dt` seconds; false once it's over. */
 	update(dt: number): boolean;
@@ -72,33 +77,33 @@ interface Act {
 }
 
 const random = Math.random;
-const between = (low: number, high: number) => low + random() * (high - low);
-const smooth = (t: number) => {
+export const between = (low: number, high: number) => low + random() * (high - low);
+export const smooth = (t: number) => {
 	const x = Math.min(1, Math.max(0, t));
 	return x * x * (3 - 2 * x);
 };
 /** 0 before `a`, rising to 1 at `b`, 1 until `c`, falling to 0 at `d`. */
-const ramp = (t: number, a: number, b: number, c: number, d: number) =>
+export const ramp = (t: number, a: number, b: number, c: number, d: number) =>
 	smooth((t - a) / (b - a)) * (1 - smooth((t - c) / (d - c)));
 
 const tmp = new THREE.Vector3();
 
 /** Where a point of the world is on the screen, in pixels. */
-function onScreen(host: Host, at: THREE.Vector3) {
+export function onScreen(host: Host, at: THREE.Vector3) {
 	const { width, height } = host.screen();
 	tmp.copy(at).project(host.camera);
 	return { x: ((tmp.x + 1) / 2) * width, y: ((1 - tmp.y) / 2) * height };
 }
 
 /** How many of the screen's pixels a unit of the world is, at a point. */
-function pixels(host: Host, at: THREE.Vector3) {
+export function pixels(host: Host, at: THREE.Vector3) {
 	const distance = host.camera.position.distanceTo(at);
 	const tan = Math.tan(THREE.MathUtils.degToRad(host.camera.fov / 2));
 	return host.screen().height / (2 * distance * tan);
 }
 
 /** Whether a touch is within `radius` units of a point, or a finger's width of it, whichever is more. */
-function near(host: Host, at: THREE.Vector3, radius: number, x: number, y: number) {
+export function near(host: Host, at: THREE.Vector3, radius: number, x: number, y: number) {
 	const spot = onScreen(host, at);
 	return Math.hypot(spot.x - x, spot.y - y) < Math.max(56, radius * pixels(host, at));
 }
@@ -106,7 +111,7 @@ function near(host: Host, at: THREE.Vector3, radius: number, x: number, y: numbe
 const raycaster = new THREE.Raycaster();
 
 /** The point under a spot of the screen (pixels) on the upright plane at depth z. */
-function onPlane(host: Host, x: number, y: number, z: number) {
+export function onPlane(host: Host, x: number, y: number, z: number) {
 	const { width, height } = host.screen();
 	raycaster.setFromCamera(
 		new THREE.Vector2((x / width) * 2 - 1, -(y / height) * 2 + 1),
@@ -117,7 +122,7 @@ function onPlane(host: Host, x: number, y: number, z: number) {
 }
 
 /** Frees an act's shapes and paints. */
-function free(root: THREE.Object3D) {
+export function free(root: THREE.Object3D) {
 	const done = new Set<{ dispose(): void }>();
 	root.traverse((object) => {
 		const { geometry, material } = object as THREE.Mesh;
@@ -133,7 +138,7 @@ function free(root: THREE.Object3D) {
 const v2 = ([x, y]: Pt) => new THREE.Vector2(x, y);
 
 /** Paints by colour, for the parts of a figure; they only carry their colours until it's baked (`bake`). */
-function painter(tint?: { colour: THREE.Color; amount: number }) {
+export function painter(tint?: { colour: THREE.Color; amount: number }) {
 	const paints = new Map<string, THREE.MeshBasicMaterial>();
 	return (colour: string) => {
 		let paint = paints.get(colour);
@@ -151,7 +156,7 @@ function painter(tint?: { colour: THREE.Color; amount: number }) {
  * Shapes, each placed and painted, baked into one shape with its colours in its corners, so a figure of many
  * parts is one drawing for the graphics, not one for each part.
  */
-function bake(parts: THREE.Mesh[]) {
+export function bake(parts: THREE.Mesh[]) {
 	const positions: number[] = [];
 	const normals: number[] = [];
 	const colours: number[] = [];
@@ -187,25 +192,25 @@ function bake(parts: THREE.Mesh[]) {
 }
 
 /** Bakes a group's own meshes into one, in `material` (which takes its colours from the corners). */
-function flatten(group: THREE.Object3D, material: THREE.Material) {
+export function flatten(group: THREE.Object3D, material: THREE.Material) {
 	const parts = group.children.filter((child): child is THREE.Mesh => child instanceof THREE.Mesh);
 	if (!parts.length) return;
 	group.remove(...parts);
 	group.add(new THREE.Mesh(bake(parts), material));
 }
 
-function shapeMesh(outline: Pt[], material: THREE.Material, z: number) {
+export function shapeMesh(outline: Pt[], material: THREE.Material, z: number) {
 	const mesh = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(outline.map(v2))), material);
 	mesh.position.z = z;
 	return mesh;
 }
 
 /** A smooth closed shape through the points. */
-const blobMesh = (points: Pt[], material: THREE.Material, z = 0) =>
+export const blobMesh = (points: Pt[], material: THREE.Material, z = 0) =>
 	shapeMesh(spline(points, true, 6), material, z);
 
 /** A line of a width, smooth through the points, with square ends. */
-function strokeMesh(points: Pt[], width: number, material: THREE.Material, z = 0) {
+export function strokeMesh(points: Pt[], width: number, material: THREE.Material, z = 0) {
 	const line = points.length > 2 ? spline(points, false, 6) : points;
 	const left: Pt[] = [];
 	const right: Pt[] = [];
@@ -220,7 +225,7 @@ function strokeMesh(points: Pt[], width: number, material: THREE.Material, z = 0
 	return shapeMesh([...left, ...right.reverse()], material, z);
 }
 
-function discMesh(x: number, y: number, r: number, material: THREE.Material, z = 0) {
+export function discMesh(x: number, y: number, r: number, material: THREE.Material, z = 0) {
 	const mesh = new THREE.Mesh(new THREE.CircleGeometry(r, 16), material);
 	mesh.position.set(x, y, z);
 	return mesh;
@@ -262,7 +267,7 @@ const streakGeometry = new THREE.PlaneGeometry(1, 1).translate(-0.5, 0, 0);
  * the head (a shooting star's narrows behind it, a comet's tail fans out), and `fade` how quickly it fades
  * towards the tail.
  */
-function streak(colour: string, { soft = 0.25, width = [0.15, 1], fade = 1.7 } = {}) {
+export function streak(colour: string, { soft = 0.25, width = [0.15, 1], fade = 1.7 } = {}) {
 	const mesh = new THREE.Mesh(
 		streakGeometry,
 		new THREE.ShaderMaterial({
@@ -284,7 +289,7 @@ function streak(colour: string, { soft = 0.25, width = [0.15, 1], fade = 1.7 } =
 	return mesh;
 }
 
-function glow(colour: string, size: number, opacity = 1) {
+export function glow(colour: string, size: number, opacity = 1) {
 	const sprite = new THREE.Sprite(
 		new THREE.SpriteMaterial({
 			map: glowTexture(),
@@ -303,7 +308,7 @@ function glow(colour: string, size: number, opacity = 1) {
 // Space: shooting stars, a shower of them, and a comet.
 
 /** A shooting star: a streak of light that flashes across the far sky and is gone. */
-class ShootingStar implements Act {
+export class ShootingStar implements Act {
 	readonly kind = 'shooting-star';
 	private readonly mesh = streak('#cfe8ff');
 	private readonly velocity: THREE.Vector3;
@@ -348,7 +353,7 @@ class ShootingStar implements Act {
 }
 
 /** A shower of meteors: a dozen shooting stars over a few seconds, all from the same part of the sky. */
-class MeteorShower implements Act {
+export class MeteorShower implements Act {
 	readonly kind = 'meteor-shower';
 	private readonly stars: ShootingStar[];
 
@@ -972,7 +977,7 @@ class Present implements Act {
  * A gust of wind that blows the snow or the leaves across the screen: the trees lean, the clouds hurry, and the
  * creatures in the air drift with it.
  */
-class Gust implements Act {
+export class Gust implements Act {
 	readonly kind = 'gust';
 	private readonly way = random() < 0.5 ? -1 : 1;
 	private readonly length = between(4.5, 6.5);
@@ -1186,7 +1191,7 @@ function birdShape(look: Look, paint: (colour: string) => THREE.Material) {
  * A flock flying over in a V, far off: storks, wild geese or pterosaurs, their wings beating, now and then
  * gliding. Touched, they call and give a hop in the air.
  */
-class Flock implements Act {
+export class Flock implements Act {
 	readonly kind = 'flock';
 	private readonly group = new THREE.Group();
 	private readonly birds: {
@@ -1416,16 +1421,15 @@ class Jump implements Act {
 }
 
 /** A rainbow's place: its middle (across and up the screen, 0 to 1), its radius as a share of the height. */
-const RAINBOW = { x: 0.64, y: 0.3, radius: 0.52 };
+export const RAINBOW = { x: 0.64, y: 0.3, radius: 0.52 };
 
 /**
  * Rain: the clouds and the sky go grey, rain falls and rings the pond, and when it stops, a rainbow comes out
  * from behind the hills. Touched, the rainbow plays its colours as notes and sparkles along its arc.
  */
-class Rain implements Act {
+export class Rain implements Act {
 	readonly kind = 'rain';
 	private readonly length = 34;
-	private readonly light: { ambient: number; sun: number };
 	private time = 0;
 	private drops = 0;
 	private rings = 0;
@@ -1433,7 +1437,6 @@ class Rain implements Act {
 	private bow = 0;
 
 	constructor(private readonly host: Host) {
-		this.light = { ambient: host.lights.ambient.intensity, sun: host.lights.sun.intensity };
 		host.sky.uniforms.uRainbow.value.set(RAINBOW.x, RAINBOW.y, RAINBOW.radius, 0);
 	}
 
@@ -1443,12 +1446,9 @@ class Rain implements Act {
 		const grey = ramp(t, 0, 3, 13, 17);
 		const raining = ramp(t, 2, 4, 12.5, 14.5);
 		this.bow = ramp(t, 15, 18.5, 29, 33);
-		const { sky, clouds, lights, particles } = this.host;
-		sky.uniforms.uDim.value = grey * 0.55;
+		const { sky, mood, particles } = this.host;
+		mood.set('rain', { dim: grey });
 		sky.uniforms.uRainbow.value.w = this.bow;
-		clouds?.grey(grey);
-		lights.ambient.intensity = this.light.ambient * (1 - 0.22 * grey);
-		lights.sun.intensity = this.light.sun * (1 - 0.45 * grey);
 		if (!this.heard && t > 2) {
 			this.heard = true;
 			this.host.hear(() => rain(12.5, 0.035));
@@ -1515,12 +1515,8 @@ class Rain implements Act {
 	}
 
 	dispose() {
-		const { sky, clouds, lights } = this.host;
-		sky.uniforms.uDim.value = 0;
-		sky.uniforms.uRainbow.value.w = 0;
-		clouds?.grey(0);
-		lights.ambient.intensity = this.light.ambient;
-		lights.sun.intensity = this.light.sun;
+		this.host.mood.clear('rain');
+		this.host.sky.uniforms.uRainbow.value.w = 0;
 	}
 }
 
@@ -1667,7 +1663,7 @@ class Balloon implements Act {
  * The volcano erupts: it rumbles, its glow and its lava brighten, a fountain of lava flies up and rains down its
  * sides, smoke billows, the ground shakes, and every creature jumps.
  */
-class Eruption implements Act {
+export class Eruption implements Act {
 	readonly kind = 'eruption';
 	private readonly length = 9;
 	private time = 0;
@@ -2002,6 +1998,11 @@ export class Happenings {
 			gravity: -0.03,
 			drag: 0.05
 		});
+	}
+
+	/** Keeps the big happenings away for `seconds` from now, while the children make something together. */
+	hush(seconds: number) {
+		this.schedule.quiet = Math.max(this.schedule.quiet, this.time + seconds);
 	}
 
 	/** Starts a happening now: its own kind, or, while developing, any kind (`window.sea.happen('comet')`). */

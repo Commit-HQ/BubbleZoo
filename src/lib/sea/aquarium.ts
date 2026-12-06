@@ -1,7 +1,8 @@
 // The sea, BubbleZoo's first world, filling the smart board's screen: the Three.js scene, the creatures, food,
 // what happens now and then (a whale, a school of fish), and touches from several fingers at once. Touching the
 // water drops food (holding drops more), dragging makes a current, and touching a creature, the whale or the
-// school makes it react.
+// school makes it react. When the whole group drags, or taps, the sea makes its weather or its wonder
+// (together.ts).
 
 import * as THREE from 'three';
 import {
@@ -17,6 +18,7 @@ import {
 } from '#lib/media/sound.ts';
 import type { HappeningKind } from '#lib/worlds/happenings.ts';
 import { goingHome, makingWay, ROOM, type Keepsake } from '#lib/worlds/room.ts';
+import { Together } from '#lib/worlds/together.ts';
 import { Creature, DEPTH, type Food, type Tank } from './creature.ts';
 import { Effects } from './fx.ts';
 import { Happenings, type Host } from './happenings.ts';
@@ -24,6 +26,7 @@ import { buildShape, type Shape } from './mesh.ts';
 import { Ocean } from './ocean.ts';
 import { fakeColouring, finish, mulberry, nameSprite, toTexture } from './paint.ts';
 import { species as allSpecies, speciesById, type Species, type SpeciesId } from './species.ts';
+import { gatherings } from './together.ts';
 import { SURFACE, water } from './water.ts';
 
 const FOV = 40;
@@ -80,6 +83,8 @@ export class Aquarium implements Tank, Host {
 	private readonly ocean = new Ocean();
 	readonly effects = new Effects(water);
 	private readonly happenings: Happenings;
+	/** What the children make together: the sea's weather when they all drag, its wonder when they all tap. */
+	readonly together: Together;
 	private readonly shapes = new Map<SpeciesId, Shape>();
 	private readonly fingers = new Map<number, Finger>();
 	private readonly raycaster = new THREE.Raycaster();
@@ -111,6 +116,7 @@ export class Aquarium implements Tank, Host {
 		this.camera.lookAt(0, 0, 0);
 		this.scene.add(this.ocean.group, this.effects.points);
 		this.happenings = new Happenings(this);
+		this.together = new Together(gatherings(this), (seconds) => this.happenings.hush(seconds));
 		canvas.addEventListener('pointerdown', this.down);
 		canvas.addEventListener('pointermove', this.move);
 		canvas.addEventListener('pointerup', this.up);
@@ -412,6 +418,7 @@ export class Aquarium implements Tank, Host {
 		}
 		this.renderer.domElement.setPointerCapture?.(event.pointerId);
 		const { x, y } = this.local(event);
+		this.together.tap(x, y, this.screen().width);
 		const hit = this.pick(x, y);
 		const world = this.worldAt(x, y);
 		const finger: Finger = {
@@ -431,7 +438,7 @@ export class Aquarium implements Tank, Host {
 			// A surprise has a sound of its own; an everyday play, a bubble's pop.
 			const surprise = hit.creature.react(hit.point, this);
 			if (this.sound) this.safe(surprise ? SURPRISE_SOUNDS[surprise] : pop);
-		} else if (this.happenings.touch(x, y)) {
+		} else if (this.together.touch(x, y) || this.happenings.touch(x, y)) {
 			finger.mode = 'creature';
 		} else {
 			this.dropFood(world);
@@ -461,6 +468,8 @@ export class Aquarium implements Tank, Host {
 			if (delta.length() > 0.05 && Math.random() < 0.7) this.effects.bubbles(world, 1, 0.15);
 			this.ocean.current.x = THREE.MathUtils.clamp(this.ocean.current.x + delta.x * 0.8, -1.5, 1.5);
 			this.ocean.current.y = world.x;
+			const { width, height } = this.screen();
+			this.together.drag(finger.x, finger.y, x, y, width, height);
 		}
 		finger.x = x;
 		finger.y = y;
@@ -562,6 +571,7 @@ export class Aquarium implements Tank, Host {
 			this.creatures.splice(i, 1);
 		}
 		this.happenings.update(dt);
+		this.together.update(dt);
 		this.effects.update(dt, this.time, this.food);
 		this.ocean.update(dt);
 	}
@@ -573,6 +583,7 @@ export class Aquarium implements Tank, Host {
 		for (const creature of this.creatures) creature.dispose();
 		for (const shape of this.shapes.values()) shape.geometry.dispose();
 		this.happenings.dispose();
+		this.together.dispose();
 		this.ocean.dispose();
 		this.effects.dispose();
 		this.renderer.dispose();

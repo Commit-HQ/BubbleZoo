@@ -258,7 +258,7 @@ export function buzz(length = 1.8) {
 }
 
 /** Noise, looping, for as long as it's needed: the stuff of rumbles, whooshes, snorts and swishes. */
-function noiseFrom(output: AudioContext) {
+export function noiseFrom(output: AudioContext) {
 	const length = output.sampleRate;
 	const buffer = output.createBuffer(1, length, output.sampleRate);
 	const data = buffer.getChannelData(0);
@@ -270,7 +270,7 @@ function noiseFrom(output: AudioContext) {
 }
 
 /** A burst of filtered noise from `start` for `length` seconds, its filter's frequency moving `from` `to`. */
-function whoosh(
+export function whoosh(
 	output: AudioContext,
 	start: number,
 	length: number,
@@ -298,7 +298,7 @@ function whoosh(
 }
 
 /** A low thump, as of a foot or a landing: a sine that falls, `when` seconds from now. */
-function thump(
+export function thump(
 	output: AudioContext,
 	when: number,
 	{ frequency = 90, gain = 0.3, length = 0.14 } = {}
@@ -554,7 +554,7 @@ export function twinkle() {
 // quiet while far off, louder when a child touches it.
 
 /** Filtered noise that swells in over `rise` seconds, holds, and fades over `fall`: wind, rain, a burner. */
-function swell(
+export function swell(
 	output: AudioContext,
 	start: number,
 	length: number,
@@ -593,7 +593,7 @@ function swell(
 }
 
 /** A tiny bell, as on a sleigh's harness: a high note and two of its overtones, quickly gone. */
-function tinkle(
+export function tinkle(
 	output: AudioContext,
 	to: AudioNode,
 	when: number,

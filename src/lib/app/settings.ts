@@ -3,6 +3,7 @@
 
 import { isWorld, type WorldId } from '#lib/worlds/index.ts';
 import { ROOM, ROOMS, SIZES, type Room, type Size } from '#lib/worlds/room.ts';
+import { SENSITIVITIES, SENSITIVITY, type Sensitivity } from '#lib/worlds/together.ts';
 
 export type Settings = {
 	/** Whether the sea makes its sounds: bubbles, bells, food eaten, and the camera's click. */
@@ -19,6 +20,8 @@ export type Settings = {
 	room: Room;
 	/** How big the creatures are: smaller leaves room for more on a big board. */
 	size: Size;
+	/** How many children it takes to make a storm or a wonder together, or none (src/lib/worlds/together.ts). */
+	together: Sensitivity;
 };
 
 export const defaults: Settings = {
@@ -28,7 +31,8 @@ export const defaults: Settings = {
 	follow: true,
 	arrows: false,
 	room: ROOM,
-	size: 'medium'
+	size: 'medium',
+	together: SENSITIVITY
 };
 
 /** Where the device keeps them. */
@@ -56,7 +60,8 @@ export function readSettings(kept: string | null): Settings {
 		size:
 			typeof found.size === 'string' && Object.hasOwn(SIZES, found.size)
 				? (found.size as Size)
-				: defaults.size
+				: defaults.size,
+		together: SENSITIVITIES.find((choice) => choice === found.together) ?? defaults.together
 	};
 }
 

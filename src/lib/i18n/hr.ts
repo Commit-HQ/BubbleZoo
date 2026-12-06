@@ -279,6 +279,14 @@ export const hr: Messages = {
 				large: 'Velika',
 				hint: 'Manja stvorenja ostave više mjesta na velikoj ploči, a veća se bolje vide na malom ekranu.'
 			},
+			together: {
+				title: 'Svi zajedno',
+				off: 'Isključeno',
+				easy: 'Lako',
+				medium: 'Srednje',
+				hard: 'Teško',
+				hint: 'Kad djeca zajedno povlače prstima po ploči, dođe nevrijeme, a kad zajedno tapkaju, u svijetu se dogodi čudo. Za lako je dovoljno dvoje djece, a za teško ih treba više, raširenih uz ploču. Isključeno ostavlja svijet mirnim.'
+			},
 			sounds: {
 				title: 'Zvukovi',
 				hint: 'Pucketanje gdje prst dotakne, zvončići za novo stvorenje i škljocaj kamere.'

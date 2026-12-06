@@ -48,6 +48,7 @@ uniform float uSunOn;
 uniform float uStars;
 uniform float uStarFade;
 uniform float uDim;
+uniform float uNight;
 uniform vec4 uRainbow;
 varying vec2 vNdc;
 
@@ -77,10 +78,13 @@ void main() {
 	vec2 p = vec2(vNdc.x * uAspect, vNdc.y);
 	float t = clamp((1.0 - vNdc.y) / max(0.05, 1.0 - uHorizonY), 0.0, 1.0);
 	vec3 colour = mix(uTop, uHorizon, pow(t, 1.35));
+	// At night the sky goes a deep blue, lighter towards the horizon, and the stars come out.
+	colour = mix(colour, mix(vec3(0.003, 0.006, 0.028), vec3(0.028, 0.04, 0.11), pow(t, 1.2)), uNight * 0.96);
+	float starry = max(uStars, uNight);
 
-	if (uStars > 0.0) {
+	if (starry > 0.0) {
 		float fade = mix(1.0, smoothstep(uHorizonY, uHorizonY + 0.7, vNdc.y), uStarFade);
-		float light = stars(p, 20.0, 0.2 * uStars) + stars(p + 7.3, 38.0, 0.07 * uStars) * 0.7;
+		float light = stars(p, 20.0, 0.2 * starry) + stars(p + 7.3, 38.0, 0.07 * starry) * 0.7;
 		colour += vec3(1.0, 0.97, 0.9) * light * fade;
 	}
 
@@ -99,7 +103,7 @@ void main() {
 		float radius = uSun.z * 2.0;
 		float r = length(d) / radius;
 		float edge = 3.0 / (radius * uPixels * 0.5);
-		float on = uSunOn * (1.0 - uDim);
+		float on = uSunOn * (1.0 - uDim) * (1.0 - uNight);
 		float glow = exp(-max(r - 1.0, 0.0) * 1.4) * 0.5 + exp(-r * 0.3) * 0.22;
 		float rays = pow(0.5 + 0.5 * sin(atan(d.y, d.x) * 9.0 + uTime * 0.12), 3.0);
 		rays *= smoothstep(3.6, 1.3, r) * smoothstep(1.0, 1.3, r) * 0.28;
@@ -132,6 +136,8 @@ export type Sky = {
 		uStarFade: { value: number };
 		/** How grey the sky is under a rain cloud, from 0 to 1. */
 		uDim: { value: number };
+		/** Night, from 0 (day) to 1: a deep blue sky with stars, and no sun. */
+		uNight: { value: number };
 		/** A rainbow: its centre (0 to 1 across and up the screen), its radius as a share of the height, and how much
 		 * of it shows. */
 		uRainbow: { value: THREE.Vector4 };
@@ -154,6 +160,7 @@ export function sky(config: SceneConfig['sky'], horizon = true): Sky {
 		uStars: { value: Math.min(1, (config.stars ?? 0) / 1.6) },
 		uStarFade: { value: horizon ? 1 : 0 },
 		uDim: { value: 0 },
+		uNight: { value: 0 },
 		uRainbow: { value: new THREE.Vector4(0.5, 0, 0.5, 0) }
 	};
 	const mesh = new THREE.Mesh(
@@ -213,6 +220,7 @@ function cloudPicture(random: () => number, shade: string) {
 }
 
 const RAIN_GREY = new THREE.Color('#9aa3ad');
+const NIGHT_CLOUD = new THREE.Color('#2a3358');
 
 /** Clouds drifting slowly across the sky, far behind the hills, faster in a wind, and grey before rain. */
 export class Clouds {
@@ -267,12 +275,13 @@ export class Clouds {
 		}
 	}
 
-	/** Greys the clouds for rain: 0 as they are, 1 a rain cloud's grey. */
-	grey(amount: number) {
+	/** Greys the clouds for rain, 0 as they are and 1 a rain cloud's grey, and darkens them for the night. */
+	shade(grey: number, night = 0) {
 		for (const cloud of this.clouds)
 			(cloud.mesh.material as THREE.MeshBasicMaterial).color
 				.copy(this.colour)
-				.lerp(RAIN_GREY, amount);
+				.lerp(RAIN_GREY, grey)
+				.lerp(NIGHT_CLOUD, night * 0.85);
 	}
 
 	dispose() {
