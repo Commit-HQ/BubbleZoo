@@ -5,7 +5,7 @@
 // caps' white dots.
 
 import * as THREE from 'three';
-import { bake, between, onScreen, smooth, type Host } from '../happenings.ts';
+import { baked, between, onScreen, part, smooth, type Host } from '../happenings.ts';
 import { Kind } from '../particles.ts';
 import { GROUND } from '../scenery.ts';
 import { plop } from './forest-sounds.ts';
@@ -33,20 +33,6 @@ type Mushroom = {
 	stay: number;
 	popped: boolean;
 };
-
-/** A part to bake: a shape of a colour, placed. */
-function part(geometry: THREE.BufferGeometry, colour: string, x = 0, y = 0, z = 0) {
-	const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: colour }));
-	mesh.position.set(x, y, z);
-	return mesh;
-}
-
-function baked(parts: THREE.Mesh[]) {
-	const paints = parts.map((p) => p.material as THREE.Material);
-	const geometry = bake(parts);
-	for (const paint of paints) paint.dispose();
-	return geometry;
-}
 
 /** The stem, and the white dots on the cap above it, in one shape. */
 function stemShape() {

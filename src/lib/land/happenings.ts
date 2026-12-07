@@ -38,6 +38,12 @@ import type { Critter, Field } from './critter.ts';
 import type { Mood } from './mood.ts';
 import { Kind } from './particles.ts';
 import { GROUND, glowTexture, type Clouds, type Props, type Sky } from './scenery.ts';
+import { between, ramp, smooth } from '#lib/maths.ts';
+
+/** A push given to a creature: `nudge` adds it, and keeps nothing of it. */
+const shove = new THREE.Vector3();
+
+const random = Math.random;
 
 /** What a happening needs of the stage it's on. */
 export interface Host extends Field {
@@ -78,15 +84,7 @@ export interface Act {
 	dispose(): void;
 }
 
-const random = Math.random;
-export const between = (low: number, high: number) => low + random() * (high - low);
-export const smooth = (t: number) => {
-	const x = Math.min(1, Math.max(0, t));
-	return x * x * (3 - 2 * x);
-};
-/** 0 before `a`, rising to 1 at `b`, 1 until `c`, falling to 0 at `d`. */
-export const ramp = (t: number, a: number, b: number, c: number, d: number) =>
-	smooth((t - a) / (b - a)) * (1 - smooth((t - c) / (d - c)));
+export { between, ramp, smooth };
 
 const tmp = new THREE.Vector3();
 
@@ -102,6 +100,19 @@ export function pixels(host: Host, at: THREE.Vector3) {
 	const distance = host.camera.position.distanceTo(at);
 	const tan = Math.tan(THREE.MathUtils.degToRad(host.camera.fov / 2));
 	return host.screen().height / (2 * distance * tan);
+}
+
+/** Whether a touch is on the volcano, if the world has one, or up to `above` of its height over its crater. */
+export function onVolcano(host: Host, x: number, y: number, above = 0.15) {
+	const volcano = host.props.volcano;
+	if (!volcano) return false;
+	const top = onScreen(host, volcano.crater);
+	const foot = volcano.crater.clone().setY(GROUND);
+	const bottom = onScreen(host, foot);
+	const t = (y - top.y) / (bottom.y - top.y);
+	if (t < -above || t > 1) return false;
+	const half = (0.9 + 3.3 * Math.max(0, t)) * volcano.scale * pixels(host, foot);
+	return Math.abs(x - (top.x + (bottom.x - top.x) * t)) < half;
 }
 
 /** Whether a touch is within `radius` units of a point, or a finger's width of it, whichever is more. */
@@ -190,6 +201,21 @@ export function bake(parts: THREE.Mesh[]) {
 	geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
 	geometry.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
 	geometry.setIndex(index);
+	return geometry;
+}
+
+/** A part to bake with others: a shape of a colour, placed, with a paint of its own that `baked` lets go. */
+export function part(geometry: THREE.BufferGeometry, colour: string, x = 0, y = 0, z = 0) {
+	const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: colour }));
+	mesh.position.set(x, y, z);
+	return mesh;
+}
+
+/** Bakes `part`s into one shape with their colours in its corners, and lets go of their paints. */
+export function baked(parts: THREE.Mesh[]) {
+	const paints = parts.map((p) => p.material as THREE.Material);
+	const geometry = bake(parts);
+	for (const paint of paints) paint.dispose();
 	return geometry;
 }
 
@@ -1023,8 +1049,7 @@ export class Gust implements Act {
 				});
 		}
 		for (const critter of this.host.critters)
-			if (critter.way === 'fly' || critter.way === 'float')
-				critter.nudge(new THREE.Vector3(this.way * 2 * strength * dt, 0, 0));
+			if (critter.airborne) critter.nudge(shove.set(this.way * 2 * strength * dt, 0, 0));
 		return this.time < this.length;
 	}
 
@@ -1424,6 +1449,26 @@ class Jump implements Act {
 
 /** A rainbow's place: its middle (across and up the screen, 0 to 1), its radius as a share of the height. */
 export const RAINBOW = { x: 0.64, y: 0.3, radius: 0.52 };
+export const RAINBOW_COLOURS = ['#ff6b6b', '#ffa94d', '#ffe066', '#69db7c', '#4dabf7', '#9775fa'];
+
+/** Where a touch is across the rainbow's band: 0 at its outer edge, 1 at its inner edge. */
+export function rainbowBand(host: Host, x: number, y: number) {
+	const { width, height } = host.screen();
+	const aspect = width / height;
+	const px = ((x / width) * 2 - 1) * aspect - (RAINBOW.x * 2 - 1) * aspect;
+	const py = 1 - (y / height) * 2 - (RAINBOW.y * 2 - 1);
+	return (1 - Math.hypot(px, py) / (RAINBOW.radius * 2)) / 0.17;
+}
+
+/** A point on the rainbow, in the sky, at `angle` round it and `across` of its radius from its middle. */
+export function onRainbow(host: Host, angle: number, across: number) {
+	const { width, height } = host.screen();
+	const aspect = width / height;
+	const r = RAINBOW.radius * 2 * across;
+	const px = (RAINBOW.x * 2 - 1) * aspect + Math.cos(angle) * r;
+	const py = RAINBOW.y * 2 - 1 + Math.sin(angle) * r;
+	return host.worldAt(((px / aspect + 1) / 2) * width, ((1 - py) / 2) * height, -12);
+}
 
 /**
  * Rain: the clouds and the sky go grey, rain falls and rings the pond, and when it stops, a rainbow comes out
@@ -1487,32 +1532,20 @@ export class Rain implements Act {
 		return t < this.length;
 	}
 
-	/** Where a touch is across the rainbow's band: 0 at its outer edge, 1 at its inner edge. */
-	private band(x: number, y: number) {
-		const { width, height } = this.host.screen();
-		const aspect = width / height;
-		const px = ((x / width) * 2 - 1) * aspect - (RAINBOW.x * 2 - 1) * aspect;
-		const py = 1 - (y / height) * 2 - (RAINBOW.y * 2 - 1);
-		return (1 - Math.hypot(px, py) / (RAINBOW.radius * 2)) / 0.17;
-	}
-
 	hits(x: number, y: number) {
-		const band = this.band(x, y);
+		const band = rainbowBand(this.host, x, y);
 		return this.bow > 0.4 && band > -0.4 && band < 1.4;
 	}
 
 	touch() {
 		this.host.hear(rainbowNotes);
-		const { width, height } = this.host.screen();
-		const colours = ['#ff6b6b', '#ffa94d', '#ffe066', '#69db7c', '#4dabf7', '#9775fa'];
 		for (let i = 0; i <= 8; i++) {
-			const angle = Math.PI * (0.18 + (0.64 * i) / 8);
-			const r = RAINBOW.radius * 2 * 0.92;
-			const aspect = width / height;
-			const px = (RAINBOW.x * 2 - 1) * aspect + Math.cos(angle) * r;
-			const py = RAINBOW.y * 2 - 1 + Math.sin(angle) * r;
-			const at = this.host.worldAt(((px / aspect + 1) / 2) * width, ((1 - py) / 2) * height, -12);
-			this.host.particles.burst(Kind.Sparkle, at, colours, 6, { size: 0.5, speed: 1.6, life: 1.4 });
+			const at = onRainbow(this.host, Math.PI * (0.18 + (0.64 * i) / 8), 0.92);
+			this.host.particles.burst(Kind.Sparkle, at, RAINBOW_COLOURS, 6, {
+				size: 0.5,
+				speed: 1.6,
+				life: 1.4
+			});
 		}
 	}
 
@@ -1825,11 +1858,13 @@ class Herd implements Act {
 		const colour = new THREE.Color('#62705a');
 		const faces = figure.motion.facesRight === false ? -1 : 1;
 		let behind = 0;
+		// The two share one silhouette, its picture and its paint, at their own sizes.
+		const body = silhouette(shape, colour);
 		for (const [size, pace] of [
 			[figure.size * 2.3, 0.85],
 			[figure.size * 1.0, 1.7]
 		]) {
-			const mesh = silhouette(shape, colour);
+			const mesh = this.walkers.length ? body.clone() : body;
 			mesh.scale.set(size * faces * this.way, size, 1);
 			this.walkers.push({ mesh, size, pace, behind });
 			behind += size * 0.75 + 0.6;
@@ -2048,7 +2083,7 @@ export class Happenings {
 			}
 		}
 		if (!volcano) return false;
-		if (this.onVolcano(x, y) && !this.acts.some((act) => act.kind === 'eruption')) {
+		if (onVolcano(this.host, x, y) && !this.acts.some((act) => act.kind === 'eruption')) {
 			if (this.time < this.rested) {
 				// Still resting from its last eruption: a puff of smoke and a grumble, and no more.
 				const volcano = this.host.props.volcano!;
@@ -2070,18 +2105,6 @@ export class Happenings {
 	}
 
 	/** Whether a touch is on the volcano's cone, between its foot and its crater. */
-	private onVolcano(x: number, y: number) {
-		const volcano = this.host.props.volcano;
-		if (!volcano) return false;
-		const top = onScreen(this.host, volcano.crater);
-		const foot = volcano.crater.clone().setY(GROUND);
-		const bottom = onScreen(this.host, foot);
-		const t = (y - top.y) / (bottom.y - top.y);
-		if (t < -0.15 || t > 1) return false;
-		const k = pixels(this.host, foot);
-		const half = (0.9 + (4.2 - 0.9) * Math.max(0, t)) * volcano.scale * k;
-		return Math.abs(x - (top.x + (bottom.x - top.x) * t)) < half;
-	}
 
 	dispose() {
 		for (const act of this.acts) act.dispose();

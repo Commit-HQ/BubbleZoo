@@ -24,6 +24,9 @@ import { Mushrooms } from './forest-mushrooms.ts';
 import { storm, thunder } from './forest-sounds.ts';
 import { trees, type Tree } from './forest-trees.ts';
 
+/** A push given to a creature: `nudge` adds it, and keeps nothing of it. */
+const shove = new THREE.Vector3();
+
 /** The storm's name for the world's mood (mood.ts). */
 const MOOD = 'forest-storm';
 
@@ -212,7 +215,7 @@ export class Storm implements Gathering {
 		this.cover = settle(this.cover + (level - this.cover) * follow);
 		this.grey = settle(this.grey + (level * GATHER_GREY - this.grey) * follow);
 		this.bend(settle(this.bent + (level * 0.45 - this.bent) * follow));
-		this.shade(this.grey);
+		this.host.mood.set(MOOD, { dim: this.grey });
 		this.place(this.cover, this.grey);
 		if (level <= 0) {
 			this.heard.wind = 0;
@@ -285,7 +288,7 @@ export class Storm implements Gathering {
 		this.grey =
 			(this.from.grey + (1 - this.from.grey) * smooth(t / 2.5)) *
 			(1 - smooth((t - CLEARING[0]) / (CLEARING[1] - CLEARING[0])));
-		this.shade(this.grey);
+		this.host.mood.set(MOOD, { dim: this.grey });
 
 		// Gusts swing one way and then the other, and the trees bend hard with them.
 		const blowing = ramp(t, ...BLOWING);
@@ -361,17 +364,11 @@ export class Storm implements Gathering {
 		if (t < LENGTH) return true;
 		this.time = -1;
 		this.cover = this.grey = 0;
-		this.shade(0);
+		this.host.mood.clear(MOOD);
 		this.place(0, 0);
 		this.bend(0);
 		this.showBeams(0);
 		return false;
-	}
-
-	/** Greys the world, through its mood, and lets go of it when it's clear. */
-	private shade(grey: number) {
-		if (grey > 0) this.host.mood.set(MOOD, { dim: grey });
-		else this.host.mood.clear(MOOD);
 	}
 
 	/** Bends the trees: they lean and sway more than in an ordinary wind, by `amount` (0 as they are, 1 most). */
@@ -476,8 +473,7 @@ export class Storm implements Gathering {
 		}
 		const wind = this.host.particles.wind.x;
 		for (const c of critters)
-			if (c.way === 'fly' || c.way === 'float')
-				c.nudge(new THREE.Vector3(wind * 0.4 * strength * dt, -1.2 * strength * dt, 0));
+			if (c.airborne) c.nudge(shove.set(wind * 0.4 * strength * dt, -1.2 * strength * dt, 0));
 	}
 
 	/** The sunbeams slanting down from the sun through the parting clouds, `amount` bright. */

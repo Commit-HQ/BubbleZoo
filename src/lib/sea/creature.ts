@@ -8,6 +8,7 @@ import type { Shape } from './mesh.ts';
 import { nextPlay, startPlays } from '#lib/worlds/plays.ts';
 import type { Species } from './species.ts';
 import { FLOOR, SURFACE, water, waterGlsl } from './water.ts';
+import { clamp, ease, wrap } from '#lib/maths.ts';
 
 const vertexShader = /* glsl */ `
 uniform float uTime;
@@ -242,10 +243,6 @@ const tmp2 = new THREE.Vector3();
 const want = new THREE.Vector3();
 const spot = new THREE.Vector3();
 
-const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
-const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
-const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
-
 /**
  * What a touch set going: an everyday play (`flip`, `twirl`, `hide`, `glow`), one way or the other by its `sign`,
  * or a surprise (src/lib/worlds/plays.ts). A `loop` goes round `loops` times, `up` (or down, -1) round a circle
@@ -276,6 +273,9 @@ const SURPRISES: Record<Species['id'], Action['kind']> = {
 };
 
 let serial = 0;
+
+/** How fast each species turns, in radians a second at most. */
+const AGILITY = { fish: 1.7, dolphin: 1.1, turtle: 0.7, seahorse: 1.0, octopus: 1, jellyfish: 1 };
 
 export class Creature {
 	readonly id = ++serial;
@@ -583,8 +583,8 @@ export class Creature {
 	private looped = 0;
 
 	/** The current from a dragging finger. */
-	nudge(force: THREE.Vector3) {
-		this.push.add(force);
+	nudge(force: THREE.Vector3, scale = 1) {
+		this.push.addScaledVector(force, scale);
 	}
 
 	/** Where the mouth is in the world (for eating). */
@@ -844,14 +844,7 @@ export class Creature {
 		}
 		if (this.mode === 'leave') speed = this.cruise * 1.4;
 
-		const agility = {
-			fish: 1.7,
-			dolphin: 1.1,
-			turtle: 0.7,
-			seahorse: 1.0,
-			octopus: 1,
-			jellyfish: 1
-		}[this.species.id];
+		const agility = AGILITY[this.species.id];
 		const desiredYaw = Math.atan2(-want.z, want.x);
 		let delta = wrap(desiredYaw - this.yaw);
 		if (Math.abs(delta) > 2.5) {

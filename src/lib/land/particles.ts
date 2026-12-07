@@ -285,14 +285,11 @@ export class Particles {
 	}
 
 	update(dt: number, time: number, food: Food[]) {
-		let n = 0;
-		for (let i = this.particles.length - 1; i >= 0; i--) {
-			const p = this.particles[i];
+		let kept = 0;
+		for (const p of this.particles) {
 			p.age += dt;
-			if (p.age >= p.life && !p.ambient) {
-				this.particles.splice(i, 1);
-				continue;
-			}
+			if (p.age >= p.life && !p.ambient) continue;
+			this.particles[kept++] = p;
 			p.velocity.y -= p.gravity * dt;
 			p.velocity.multiplyScalar(Math.exp(-dt * p.drag));
 			p.position.addScaledVector(p.velocity, dt);
@@ -303,23 +300,8 @@ export class Particles {
 			if (p.kind === Kind.Butterfly) p.position.y += Math.sin(time * 2.3 + p.phase) * 0.45 * dt;
 			if (p.ambient) p.position.addScaledVector(this.wind, dt);
 		}
-		const write = (
-			position: THREE.Vector3,
-			size: number,
-			kind: Kind,
-			alpha: number,
-			colour: THREE.Color,
-			spin: number
-		) => {
-			if (n >= MAX) return;
-			this.position.set([position.x, position.y, position.z], n * 3);
-			this.size[n] = size;
-			this.kind[n] = kind;
-			this.alpha[n] = alpha;
-			this.spin[n] = spin;
-			this.colour.set([colour.r, colour.g, colour.b], n * 3);
-			n++;
-		};
+		this.particles.length = kept;
+		let n = 0;
 		for (const p of this.particles) {
 			const k = Math.min(1, p.age / p.life);
 			let alpha = 1;
@@ -327,7 +309,8 @@ export class Particles {
 			if (p.kind === Kind.Star) alpha = 0.55 + 0.45 * Math.sin(time * 2.2 + p.phase);
 			if (p.kind === Kind.Firefly) alpha = Math.max(0, Math.sin(time * 1.6 + p.phase)) ** 2;
 			const size = p.size * (1 + p.grow * k);
-			write(
+			n = this.write(
+				n,
 				p.position,
 				size,
 				p.kind,
@@ -339,7 +322,8 @@ export class Particles {
 		for (const pellet of food) {
 			const fade =
 				Math.min(1, pellet.age * 4) * (pellet.age > 14 ? Math.max(0, 1 - (pellet.age - 14)) : 1);
-			write(
+			n = this.write(
+				n,
 				pellet.position,
 				pellet.kind === Kind.Carrot ? 0.34 : 0.2,
 				pellet.kind,
@@ -349,13 +333,41 @@ export class Particles {
 			);
 		}
 		this.geometry.setDrawRange(0, n);
-		for (const name of ['position', 'aSize', 'aKind', 'aAlpha', 'aSpin', 'aColour'])
-			this.geometry.getAttribute(name).needsUpdate = true;
+		for (const name of ['position', 'aSize', 'aKind', 'aAlpha', 'aSpin', 'aColour']) {
+			const attribute = this.geometry.getAttribute(name) as THREE.BufferAttribute;
+			attribute.clearUpdateRanges();
+			attribute.addUpdateRange(0, n * attribute.itemSize);
+			attribute.needsUpdate = true;
+		}
+	}
+
+	/** Writes one point into slot `n`, if there's room, and returns the next free slot. */
+	private write(
+		n: number,
+		position: THREE.Vector3,
+		size: number,
+		kind: Kind,
+		alpha: number,
+		colour: THREE.Color,
+		spin: number
+	) {
+		if (n >= MAX) return n;
+		this.position[n * 3] = position.x;
+		this.position[n * 3 + 1] = position.y;
+		this.position[n * 3 + 2] = position.z;
+		this.size[n] = size;
+		this.kind[n] = kind;
+		this.alpha[n] = alpha;
+		this.spin[n] = spin;
+		this.colour[n * 3] = colour.r;
+		this.colour[n * 3 + 1] = colour.g;
+		this.colour[n * 3 + 2] = colour.b;
+		return n + 1;
 	}
 
 	/** Particles of the air that live for good: they're moved back up, or to the other side, by the stage. */
-	get ambient() {
-		return this.particles.filter((p) => p.ambient);
+	*ambient() {
+		for (const p of this.particles) if (p.ambient) yield p;
 	}
 
 	dispose() {

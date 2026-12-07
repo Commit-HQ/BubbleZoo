@@ -18,6 +18,9 @@ import type { Sea } from './together.ts';
 import { Dots } from './together-dots.ts';
 import { bloops, swirling } from './together-sound.ts';
 import { FLOOR, SURFACE, water } from './water.ts';
+import { between, clamp01, ease, smooth } from '#lib/maths.ts';
+
+const random = Math.random;
 
 /** Where the whirlpool turns: about an upright line in the middle of the sea, a little behind the creatures. */
 const AXIS_Z = -1.5;
@@ -75,15 +78,6 @@ const DIZZY_STARS = STARS * Math.max(...ROOMS);
 const BUBBLE_COLOUR = new THREE.Color('#d8f6ff');
 const SAND_COLOUR = new THREE.Color('#f1e3bb');
 const STAR_COLOUR = new THREE.Color('#ffe27a');
-
-const random = Math.random;
-const between = (low: number, high: number) => low + random() * (high - low);
-const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
-const smooth = (value: number) => {
-	const t = clamp01(value);
-	return t * t * (3 - 2 * t);
-};
-const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
 /** The funnel's radius at a height through it, from 0 at the bottom to 1 at the top. */
 const funnelRadius = (t: number) => NARROW + (WIDE - NARROW) * Math.pow(t, 1.5);

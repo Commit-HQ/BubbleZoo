@@ -32,7 +32,7 @@ import {
 import { buildShape, type Shape } from '#lib/sea/mesh.ts';
 import { fakeColouring, finish, mulberry, nameSprite, toTexture } from '#lib/sea/paint.ts';
 import type { HappeningKind } from '#lib/worlds/happenings.ts';
-import { goingHome, makingWay, ROOM, type Keepsake } from '#lib/worlds/room.ts';
+import { goingHome, makingWay, ROOM, type Drawing, type Keepsake } from '#lib/worlds/room.ts';
 import { Together } from '#lib/worlds/together.ts';
 import type { LandSpecies, LandWorld, Reaction } from '#lib/worlds/types.ts';
 import { Critter, DEPTH, type Field } from './critter.ts';
@@ -67,17 +67,7 @@ const NIGHT_FOG = new THREE.Color('#141b38');
 const NIGHT_TINT = new THREE.Color('#27325f');
 const NIGHT_WATER = new THREE.Color('#122046');
 
-/** A drawing that came from the camera (or was coloured by the computer). */
-export type Drawing = {
-	species: string;
-	/** The 1000 × 560 drawing area, in the colours from the paper. */
-	picture: HTMLCanvasElement;
-	/** The name as the child wrote it, if there is one. */
-	name?: HTMLCanvasElement;
-};
-
 type Finger = {
-	id: number;
 	mode: 'tap' | 'creature' | 'drag';
 	x: number;
 	y: number;
@@ -89,15 +79,51 @@ type Finger = {
 	nextDrop: number;
 };
 
-const driftKinds = {
-	snow: Kind.Snow,
-	leaves: Kind.Leaf,
-	fireflies: Kind.Firefly,
-	stars: Kind.Star,
-	dust: Kind.Dust,
-	embers: Kind.Ember,
-	butterflies: Kind.Butterfly
-} as const;
+/** How each look of food is drawn. */
+const FOOD_KINDS = {
+	pellet: Kind.Pellet,
+	carrot: Kind.Carrot,
+	leaf: Kind.Leaf,
+	star: Kind.Sparkle
+};
+
+/** How each kind of the air's small things looks and moves: its size, how fast it falls (or rises), its sway. */
+const DRIFTS = {
+	snow: { kind: Kind.Snow, size: () => 0.14 + Math.random() * 0.1, fall: -0.5, sway: 0.4 },
+	leaves: { kind: Kind.Leaf, size: () => 0.3, fall: -0.4, sway: 0.4 },
+	fireflies: { kind: Kind.Firefly, size: () => 0.16, fall: 0, sway: 0.3 },
+	stars: { kind: Kind.Star, size: () => 0.12 + Math.random() * 0.12, fall: 0, sway: 0 },
+	dust: { kind: Kind.Dust, size: () => 0.16, fall: 0, sway: 0 },
+	embers: { kind: Kind.Ember, size: () => 0.16, fall: 0.5, sway: 0 },
+	butterflies: { kind: Kind.Butterfly, size: () => 0.42 + Math.random() * 0.16, fall: 0, sway: 0.9 }
+};
+
+/** The sound of each play a creature can make; growing is silent. */
+const PLAY_SOUNDS: Record<Reaction, (() => void) | undefined> = {
+	jump: boing,
+	flip: boing,
+	roll: boing,
+	spin: pop,
+	wiggle: pop,
+	dash: pop,
+	glow: pop,
+	grow: undefined,
+	roar: growl,
+	hide: knock,
+	// As long as the mosquito's loops (critter.ts: LOOPING of its 2.6 seconds).
+	buzz: () => buzz(1.8),
+	launch: liftOff,
+	slide: whee,
+	pounce,
+	charge: stampede,
+	soar: magic,
+	loop: swoop,
+	bounce: boings,
+	twirl: whirl,
+	dance: jig,
+	quake,
+	shine: twinkle
+};
 
 export class Stage implements Field, Host {
 	readonly renderer: THREE.WebGLRenderer;
@@ -262,7 +288,7 @@ export class Stage implements Field, Host {
 	 * Makes every species' body and lets the creatures in: those `kept` from the last time the world was open,
 	 * each back where it was, or, the first time, a few coloured by the computer.
 	 */
-	async init(kept?: Keepsake<Drawing>[], samples = 6) {
+	async init(kept?: Keepsake[], samples = 6) {
 		const made = await gatherings(this);
 		if (this.disposed) {
 			for (const gathering of Object.values(made)) gathering.dispose();
@@ -301,10 +327,6 @@ export class Stage implements Field, Host {
 		const picture = await fakeColouring(species, shape, seed);
 		if (this.disposed) return undefined;
 		return this.make(species, toTexture(finish(picture, shape)), { demo: true, seed });
-	}
-
-	get isReady() {
-		return this.ready;
 	}
 
 	rest(seconds: number) {
@@ -378,8 +400,14 @@ export class Stage implements Field, Host {
 		return this.shapes.get(species);
 	}
 
+	/** Plays a sound, if a grown-up left the sounds on; a sound that fails is silence. */
 	hear(sound: () => void) {
-		this.safe(sound);
+		if (!this.sound) return;
+		try {
+			sound();
+		} catch {
+			// Silence is fine.
+		}
 	}
 
 	private make(
@@ -436,7 +464,7 @@ export class Stage implements Field, Host {
 	 * A creature back in the world it was left in, there at once: where it was, facing the same way, a child's
 	 * with its drawing and a sample with its colours. One that was still coming in goes somewhere in the world.
 	 */
-	private async bringBack(keepsake: Keepsake<Drawing>, random: () => number) {
+	private async bringBack(keepsake: Keepsake, random: () => number) {
 		const species = this.world.species.find((s) => s.id === keepsake.species);
 		const shape = species && this.shapes.get(species.id);
 		if (!species || !shape) return;
@@ -458,7 +486,7 @@ export class Stage implements Field, Host {
 	}
 
 	/** Every creature in the world as it is, in the order they came, to bring the world back as it was later. */
-	keepsakes(): Keepsake<Drawing>[] {
+	keepsakes(): Keepsake[] {
 		return this.critters.flatMap((critter) => {
 			if (critter.mode === 'leave') return [];
 			const drawing = this.drawings.get(critter);
@@ -507,7 +535,7 @@ export class Stage implements Field, Host {
 			size: 0.32,
 			speed: 1
 		});
-		this.safe(() => {
+		this.hear(() => {
 			const now = audio().currentTime;
 			[4, 2].forEach((step, i) =>
 				tone(pentatonic(step + 5), {
@@ -519,17 +547,8 @@ export class Stage implements Field, Host {
 		});
 	}
 
-	private safe(sound: () => void) {
-		if (!this.sound) return;
-		try {
-			sound();
-		} catch {
-			// Silence is fine.
-		}
-	}
-
 	private chime() {
-		this.safe(() => {
+		this.hear(() => {
 			const now = audio().currentTime;
 			[0, 2, 4, 7].forEach((step, i) =>
 				tone(pentatonic(step + 5), { instrument: 'bell', when: now + i * 0.11, gain: 0.12 })
@@ -544,7 +563,7 @@ export class Stage implements Field, Host {
 			size: 0.25,
 			life: 0.7
 		});
-		this.safe(() =>
+		this.hear(() =>
 			tone(pentatonic(8 + Math.floor(Math.random() * 5)), { instrument: 'xylophone', gain: 0.08 })
 		);
 	}
@@ -556,25 +575,9 @@ export class Stage implements Field, Host {
 			this.particles.burst(Kind.Sparkle, at, ['#fff6b0', '#9fe8ff'], 14, { size: 0.3 });
 		if (reaction === 'spin' || reaction === 'wiggle')
 			this.particles.burst(Kind.Heart, at, ['#ff6fb1', '#ff8fa3'], 6, { size: 0.32, speed: 1 });
-		if (reaction === 'roar') {
-			this.shake = 0.6;
-			this.safe(growl);
-		} else if (reaction === 'jump' || reaction === 'flip' || reaction === 'roll') this.safe(boing);
-		else if (reaction === 'hide') this.safe(knock);
-		else if (reaction === 'launch') this.safe(liftOff);
-		else if (reaction === 'slide') this.safe(whee);
-		else if (reaction === 'pounce') this.safe(pounce);
-		else if (reaction === 'charge') this.safe(stampede);
-		else if (reaction === 'soar') this.safe(magic);
-		else if (reaction === 'loop') this.safe(swoop);
-		else if (reaction === 'bounce') this.safe(boings);
-		else if (reaction === 'twirl') this.safe(whirl);
-		else if (reaction === 'dance') this.safe(jig);
-		else if (reaction === 'quake') this.safe(quake);
-		else if (reaction === 'shine') this.safe(twinkle);
-		// As long as the mosquito's loops (critter.ts: LOOPING of its 2.6 seconds).
-		else if (reaction === 'buzz') this.safe(() => buzz(1.8));
-		else if (reaction !== 'grow') this.safe(pop);
+		if (reaction === 'roar') this.shake = 0.6;
+		const sound = PLAY_SOUNDS[reaction];
+		if (sound) this.hear(sound);
 	}
 
 	tremble(amount: number) {
@@ -616,14 +619,7 @@ export class Stage implements Field, Host {
 
 	dropFood(at: THREE.Vector3, count = 3) {
 		const { food } = this.world.touch;
-		const kind =
-			food.look === 'carrot'
-				? Kind.Carrot
-				: food.look === 'leaf'
-					? Kind.Leaf
-					: food.look === 'star'
-						? Kind.Sparkle
-						: Kind.Pellet;
+		const kind = FOOD_KINDS[food.look];
 		for (let i = 0; i < count; i++) {
 			this.food.push({
 				position: at
@@ -649,7 +645,7 @@ export class Stage implements Field, Host {
 	private seedDrift() {
 		const drift = this.world.scene.drift;
 		if (!drift) return;
-		const kind = driftKinds[drift.kind];
+		const look = DRIFTS[drift.kind];
 		const butterflies = drift.kind === 'butterflies';
 		for (let i = 0; i < drift.count; i++) {
 			const z = butterflies ? -6 + Math.random() * 10 : -12 + Math.random() * 15;
@@ -660,38 +656,12 @@ export class Stage implements Field, Host {
 				low + Math.random() * (high - low),
 				z
 			);
-			this.particles.add(kind, position, drift.colours[i % drift.colours.length], {
+			this.particles.add(look.kind, position, drift.colours[i % drift.colours.length], {
 				ambient: true,
-				size:
-					drift.kind === 'stars'
-						? 0.12 + Math.random() * 0.12
-						: drift.kind === 'leaves'
-							? 0.3
-							: drift.kind === 'snow'
-								? 0.14 + Math.random() * 0.1
-								: butterflies
-									? 0.42 + Math.random() * 0.16
-									: 0.16,
-				velocity: new THREE.Vector3(
-					0,
-					drift.kind === 'snow'
-						? -0.5
-						: drift.kind === 'leaves'
-							? -0.4
-							: drift.kind === 'embers'
-								? 0.5
-								: 0,
-					0
-				),
+				size: look.size(),
+				velocity: new THREE.Vector3(0, look.fall, 0),
 				drag: 0,
-				sway:
-					drift.kind === 'snow' || drift.kind === 'leaves'
-						? 0.4
-						: drift.kind === 'fireflies'
-							? 0.3
-							: butterflies
-								? 0.9
-								: 0
+				sway: look.sway
 			});
 		}
 	}
@@ -704,7 +674,7 @@ export class Stage implements Field, Host {
 	/** Air that left the screen comes back: snow and leaves at the top, embers at the bottom, the rest across. */
 	private keepDrift() {
 		const [low, high] = this.airBand();
-		for (const p of this.particles.ambient) {
+		for (const p of this.particles.ambient()) {
 			const half = this.halfWidth(p.position.z) + 1;
 			if (p.position.y < low) p.position.y = high - Math.random() * 0.5;
 			if (p.position.y > high + 0.5) p.position.y = low;
@@ -742,7 +712,6 @@ export class Stage implements Field, Host {
 		const hit = this.pick(x, y);
 		const world = this.worldAt(x, y);
 		const finger: Finger = {
-			id: event.pointerId,
 			mode: 'tap',
 			x,
 			y,
@@ -766,7 +735,7 @@ export class Stage implements Field, Host {
 		} else {
 			this.dropFood(world);
 			this.burst(world, 6);
-			this.safe(pop);
+			this.hear(pop);
 		}
 		this.fingers.set(event.pointerId, finger);
 	};
@@ -783,8 +752,7 @@ export class Stage implements Field, Host {
 			const force = delta.clone().multiplyScalar(6).clampLength(0, 4);
 			for (const critter of this.critters) {
 				const d = critter.position.distanceTo(world);
-				if (d < 2.6 && critter.mode === 'live')
-					critter.nudge(force.clone().multiplyScalar(1 - d / 2.6));
+				if (d < 2.6 && critter.mode === 'live') critter.nudge(force, 1 - d / 2.6);
 			}
 			this.particles.wind.x = THREE.MathUtils.clamp(this.particles.wind.x + delta.x * 1.5, -4, 4);
 			const { width, height } = this.screen();

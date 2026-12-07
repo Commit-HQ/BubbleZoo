@@ -15,6 +15,9 @@ import {
 } from '#lib/worlds/happenings.ts';
 import type { Effects } from './fx.ts';
 import { water, waterGlsl } from './water.ts';
+import { between } from '#lib/maths.ts';
+
+const random = Math.random;
 
 /** What a happening needs of the sea it's in. */
 export interface Host {
@@ -35,8 +38,6 @@ interface Act {
 	dispose(): void;
 }
 
-const random = Math.random;
-const between = (low: number, high: number) => low + random() * (high - low);
 const tmp = new THREE.Vector3();
 
 /** Whether a touch is within `radius` units of a point, or a finger's width of it, whichever is more. */

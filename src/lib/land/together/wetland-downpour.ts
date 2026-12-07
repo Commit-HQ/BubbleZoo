@@ -15,9 +15,21 @@
 import * as THREE from 'three';
 import { rainbowNotes } from '#lib/media/sound.ts';
 import type { Gathering } from '#lib/worlds/together.ts';
-import { between, free, glow, onPlane, ramp, RAINBOW, smooth, type Host } from '../happenings.ts';
+import {
+	between,
+	free,
+	glow,
+	onPlane,
+	onRainbow,
+	ramp,
+	RAINBOW,
+	RAINBOW_COLOURS,
+	rainbowBand,
+	smooth,
+	type Host
+} from '../happenings.ts';
 import { Kind } from '../particles.ts';
-import { GROUND, type Sky } from '../scenery.ts';
+import { cloudTexture, GROUND, type Sky } from '../scenery.ts';
 import { downpour, thunder } from './wetland-sound.ts';
 
 const random = Math.random;
@@ -80,7 +92,6 @@ const SPLASHES = 24;
  * its right (as angles round its middle, in half turns), where it shows above the hills.
  */
 const SWEEP = { notes: 7, every: 0.11, rest: 0.35, most: 3, from: 0.76, to: 0.24 };
-const RAINBOW_COLOURS = ['#ff6b6b', '#ffa94d', '#ffe066', '#69db7c', '#4dabf7', '#9775fa'];
 
 // Curtains of rain: streaks falling in columns, drawn on a plane across the view, so a downpour of thousands of
 // drops is one drawing for the graphics.
@@ -169,42 +180,19 @@ function sheet(z: number, scale: number, density: number) {
 
 /** A storm cloud's picture: big puffs on a flat bottom, light on top and grey underneath. */
 function cloudPicture() {
-	const canvas = document.createElement('canvas');
-	canvas.width = 256;
-	canvas.height = 128;
-	const context = canvas.getContext('2d')!;
 	const bottom = 104;
-	const puff = (x: number, y: number, r: number) => {
-		const gradient = context.createRadialGradient(x, y, 0, x, y, r);
-		gradient.addColorStop(0, '#ffffff');
-		gradient.addColorStop(0.78, '#ffffff');
-		gradient.addColorStop(1, 'rgba(255,255,255,0)');
-		context.fillStyle = gradient;
-		context.beginPath();
-		context.arc(x, y, r, 0, Math.PI * 2);
-		context.fill();
-	};
+	const puffs: [number, number, number][] = [];
 	for (let i = 0; i <= 6; i++) {
 		const t = i / 6;
 		const r = 20 + 30 * Math.sin(Math.PI * (0.1 + 0.8 * t)) + (i % 2) * 6;
-		puff(30 + t * 196, bottom - r * 0.6, r);
+		puffs.push([30 + t * 196, bottom - r * 0.6, r]);
 	}
-	for (let x = 34; x <= 222; x += 17) puff(x, bottom - 12, 16);
-	context.globalCompositeOperation = 'source-atop';
-	const below = context.createLinearGradient(0, 24, 0, bottom);
-	below.addColorStop(0, 'rgba(255,255,255,0)');
-	below.addColorStop(1, '#8f99a6');
-	context.fillStyle = below;
-	context.fillRect(0, 0, 256, 128);
-	context.globalCompositeOperation = 'destination-out';
-	const cut = context.createLinearGradient(0, bottom - 6, 0, bottom + 4);
-	cut.addColorStop(0, 'rgba(0,0,0,0)');
-	cut.addColorStop(1, 'rgba(0,0,0,1)');
-	context.fillStyle = cut;
-	context.fillRect(0, bottom - 6, 256, 128);
-	const texture = new THREE.CanvasTexture(canvas);
-	texture.colorSpace = THREE.SRGBColorSpace;
-	return texture;
+	for (let x = 34; x <= 222; x += 17) puffs.push([x, bottom - 12, 16]);
+	return cloudTexture(puffs, {
+		solid: 0.78,
+		shade: { from: 24, to: bottom, colour: '#8f99a6' },
+		bottom
+	});
 }
 
 /**
@@ -443,7 +431,7 @@ export class Downpour implements Gathering {
 	/** Whether a touch is on the rainbow, while it's out. */
 	hits(x: number, y: number) {
 		if (!this.pouring || this.pouring.bow < 0.4) return false;
-		const band = this.band(x, y);
+		const band = rainbowBand(this.host, x, y);
 		return band > -0.4 && band < 1.4;
 	}
 
@@ -577,24 +565,10 @@ export class Downpour implements Gathering {
 		);
 	}
 
-	/** Where a touch is across the rainbow's band: 0 at its outer edge, 1 at its inner edge. */
-	private band(x: number, y: number) {
-		const { width, height } = this.host.screen();
-		const aspect = width / height;
-		const px = ((x / width) * 2 - 1) * aspect - (RAINBOW.x * 2 - 1) * aspect;
-		const py = 1 - (y / height) * 2 - (RAINBOW.y * 2 - 1);
-		return (1 - Math.hypot(px, py) / (RAINBOW.radius * 2)) / 0.17;
-	}
-
 	/** A burst of sparkles on the rainbow, at the `note`th of its notes, from its left end to its right. */
 	private sparkle(note: number) {
-		const { width, height } = this.host.screen();
-		const aspect = width / height;
 		const angle = Math.PI * (SWEEP.from - ((SWEEP.from - SWEEP.to) * note) / (SWEEP.notes - 1));
-		const r = RAINBOW.radius * 2 * 0.915;
-		const px = (RAINBOW.x * 2 - 1) * aspect + Math.cos(angle) * r;
-		const py = RAINBOW.y * 2 - 1 + Math.sin(angle) * r;
-		const at = this.host.worldAt(((px / aspect + 1) / 2) * width, ((1 - py) / 2) * height, -12);
+		const at = onRainbow(this.host, angle, 0.915);
 		this.host.particles.burst(Kind.Sparkle, at, RAINBOW_COLOURS, 8, {
 			size: 0.55,
 			speed: 1.7,

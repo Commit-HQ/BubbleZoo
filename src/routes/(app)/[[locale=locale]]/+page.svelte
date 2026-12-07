@@ -9,10 +9,10 @@
 	import { messages } from '#lib/i18n/index.ts';
 	import type { Camera } from '#lib/media/camera.ts';
 	import type { Scanned } from '#lib/paper/scanner.ts';
-	import type { Aquarium, Drawing as SeaDrawing } from '#lib/sea/aquarium.ts';
+	import type { Aquarium } from '#lib/sea/aquarium.ts';
 	import type { Stage } from '#lib/land/stage.ts';
 	import { isLand, isWorld, worldById, worldOf, worlds, type WorldId } from '#lib/worlds/index.ts';
-	import { SIZES, type Keepsake } from '#lib/worlds/room.ts';
+	import { SIZES } from '#lib/worlds/room.ts';
 	import type { PageProps } from './$types';
 
 	// The app's home, on the whole screen of a smart board: a world, the sea unless a grown-up chose another, where
@@ -96,7 +96,7 @@
 			created.sizeCreatures(SIZES[settings.size]);
 			// For trying things in the browser's console during development (docs/development.md).
 			if (import.meta.env.DEV) (window as unknown as { sea: unknown }).sea = created;
-			await created.init((await kept) as Keepsake<SeaDrawing>[] | undefined);
+			await created.init(await kept);
 			if (ticket !== opening) return;
 			ready = true;
 			for (const [scanned, at] of waiting.splice(0)) comeIn(scanned, at);
@@ -159,8 +159,7 @@
 			waiting.push([scanned, at]);
 			return;
 		}
-		if (scene && 'world' in scene) scene.add(scanned, at);
-		else scene?.add(scanned as SeaDrawing, at);
+		scene?.add(scanned, at);
 		announcement = t.worlds[home.id].arrived[scanned.species] ?? '';
 	}
 

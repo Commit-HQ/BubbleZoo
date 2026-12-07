@@ -110,7 +110,7 @@ export class Night implements Gathering {
 		// Dusk follows the gathering, slowly, and goes again as it falls.
 		this.night += (level * DUSK - this.night) * Math.min(1, dt * 1.2);
 		if (this.night < 0.002) this.night = 0;
-		this.shade(this.night);
+		this.host.mood.set(MOOD, { night: this.night });
 		// A few more fireflies wake among the trees as it gets dusky.
 		if (this.fireflies.count < DUSK_FLIES * level)
 			this.wake(dt, 6, { life: between(5, 8), size: between(0.4, 0.55) });
@@ -155,7 +155,7 @@ export class Night implements Gathering {
 		this.night =
 			(this.from + (1 - this.from) * smooth(t / FALL)) *
 			(1 - smooth((t - DAWN[0]) / (DAWN[1] - DAWN[0])));
-		this.shade(this.night);
+		this.host.mood.set(MOOD, { night: this.night });
 
 		// The moon comes up from behind the hills, and sinks again at dawn.
 		if (this.moon) {
@@ -208,12 +208,6 @@ export class Night implements Gathering {
 		this.owl?.touch();
 	}
 
-	/** Darkens the world, through its mood, and lets go of it when it's day again. */
-	private shade(night: number) {
-		if (night > 0) this.host.mood.set(MOOD, { night });
-		else this.host.mood.clear(MOOD);
-	}
-
 	/** Fireflies waking up here and there in the clearing and among the trees, up to `rate` a second. */
 	private wake(dt: number, rate: number, look: { life: number; size: number }) {
 		this.spawn -= dt * rate;
@@ -263,7 +257,7 @@ export class Night implements Gathering {
 	private end() {
 		this.time = -1;
 		this.night = 0;
-		this.shade(0);
+		this.host.mood.clear(MOOD);
 		this.dropMoon();
 		this.dropOwl();
 		this.fireflies.clear();

@@ -18,7 +18,7 @@ import {
 	wake
 } from '#lib/media/sound.ts';
 import type { HappeningKind } from '#lib/worlds/happenings.ts';
-import { goingHome, makingWay, ROOM, type Keepsake } from '#lib/worlds/room.ts';
+import { goingHome, makingWay, ROOM, type Drawing, type Keepsake } from '#lib/worlds/room.ts';
 import { Together } from '#lib/worlds/together.ts';
 import { Creature, DEPTH, type Food, type Tank } from './creature.ts';
 import { Effects } from './fx.ts';
@@ -41,17 +41,8 @@ const SURPRISE_SOUNDS: Record<string, () => void> = {
 	loop: swoop,
 	leap: magic,
 	rainbow: twinkle,
-	disco: () => jig(),
-	dance: () => jig()
-};
-
-/** A drawing that came from the camera (or was fake-coloured). */
-export type Drawing = {
-	species: SpeciesId;
-	/** The 1000 × 560 drawing area, in the colours from the paper. */
-	picture: HTMLCanvasElement;
-	/** The name as the child wrote it, if there is one. */
-	name?: HTMLCanvasElement;
+	disco: jig,
+	dance: jig
 };
 
 type Finger = {
@@ -99,6 +90,8 @@ export class Aquarium implements Tank, Host {
 	private readonly maxPixelRatio: number;
 	private slow = { time: 0, frames: 0 };
 	private resizeObserver: ResizeObserver;
+	/** The screen shape the kelp, rocks and shafts were last laid out for. */
+	private laidAspect = 0;
 
 	constructor(private readonly host: HTMLElement) {
 		this.renderer = new THREE.WebGLRenderer({
@@ -135,7 +128,7 @@ export class Aquarium implements Tank, Host {
 	 * Builds the 3D bodies of every species and lets the creatures in: those `kept` from the last time the sea was
 	 * open, each back where it was, or, the first time, the sample creatures.
 	 */
-	async init(kept?: Keepsake<Drawing>[], samples = 7) {
+	async init(kept?: Keepsake[], samples = 7) {
 		for (const species of allSpecies) {
 			this.shapes.set(species.id, await buildShape(species));
 			if (this.disposed) return;
@@ -187,10 +180,6 @@ export class Aquarium implements Tank, Host {
 		return creature;
 	}
 
-	get isReady() {
-		return this.ready;
-	}
-
 	/** Makes a whale or a school of fish come by now, for trying it out (`window.sea.happen('whale')`). */
 	happen(kind: HappeningKind) {
 		this.happenings.start(kind);
@@ -202,8 +191,14 @@ export class Aquarium implements Tank, Host {
 		return { width: rect.width, height: rect.height };
 	}
 
+	/** Plays a sound, if a grown-up left the sounds on; a sound that fails is silence. */
 	hear(sound: () => void) {
-		if (this.sound) this.safe(sound);
+		if (!this.sound) return;
+		try {
+			sound();
+		} catch {
+			// Silence is fine.
+		}
 	}
 
 	/** Where each finger on the screen is now, in the water: for the glowing plankton's trails. */
@@ -228,7 +223,7 @@ export class Aquarium implements Tank, Host {
 
 	/** A new drawing from paper: it flies out of a point on the screen (the camera porthole) and swims off. */
 	add(drawing: Drawing, from?: { x: number; y: number }) {
-		const species = speciesById[drawing.species];
+		const species = speciesById[drawing.species as SpeciesId];
 		const shape = this.shapes.get(species.id);
 		if (!shape) return;
 		const name = drawing.name ? nameSprite(drawing.name) : undefined;
@@ -250,7 +245,7 @@ export class Aquarium implements Tank, Host {
 	 * A creature back in the sea it was left in, there at once: where it was, facing the same way, a child's with
 	 * its drawing and a sample with its colours. One that was still coming in goes somewhere in the water.
 	 */
-	private async bringBack(keepsake: Keepsake<Drawing>, random: () => number) {
+	private async bringBack(keepsake: Keepsake, random: () => number) {
 		const species = speciesById[keepsake.species as SpeciesId];
 		const shape = species && this.shapes.get(species.id);
 		if (!shape) return;
@@ -273,7 +268,7 @@ export class Aquarium implements Tank, Host {
 	}
 
 	/** Every creature in the sea as it is, in the order they came, to bring the sea back as it was later. */
-	keepsakes(): Keepsake<Drawing>[] {
+	keepsakes(): Keepsake[] {
 		return this.creatures.flatMap((creature) => {
 			if (creature.mode === 'leave') return [];
 			const drawing = this.drawings.get(creature);
@@ -319,8 +314,7 @@ export class Aquarium implements Tank, Host {
 		leaving.leave(goodbye);
 		if (!goodbye) return;
 		this.effects.sparkles(leaving.position, 8, 'heart');
-		if (!this.sound) return;
-		try {
+		this.hear(() => {
 			const now = audio().currentTime;
 			[4, 2].forEach((step, i) =>
 				tone(pentatonic(step + 5), {
@@ -329,37 +323,25 @@ export class Aquarium implements Tank, Host {
 					gain: 0.08
 				})
 			);
-		} catch {
-			// Silence is fine.
-		}
+		});
 	}
 
 	private chime() {
-		if (!this.sound) return;
-		try {
+		this.hear(() => {
 			const now = audio().currentTime;
 			[0, 2, 4, 7].forEach((step, i) =>
 				tone(pentatonic(step + 5), { instrument: 'bell', when: now + i * 0.11, gain: 0.12 })
 			);
-		} catch {
-			// Silence is fine.
-		}
+		});
 	}
 
 	// Tank: what the creatures ask of the sea.
 	eat(food: Food) {
 		food.eaten = true;
 		this.effects.bubbles(food.position, 3, 0.1);
-		if (this.sound) {
-			try {
-				tone(pentatonic(8 + Math.floor(Math.random() * 5)), {
-					instrument: 'xylophone',
-					gain: 0.08
-				});
-			} catch {
-				// Silence is fine.
-			}
-		}
+		this.hear(() =>
+			tone(pentatonic(8 + Math.floor(Math.random() * 5)), { instrument: 'xylophone', gain: 0.08 })
+		);
 	}
 	bubbles(at: THREE.Vector3, count: number, spread?: number) {
 		this.effects.bubbles(at, count, spread);
@@ -419,11 +401,7 @@ export class Aquarium implements Tank, Host {
 
 	private down = (event: PointerEvent) => {
 		if (!this.ready) return;
-		try {
-			wake();
-		} catch {
-			// Silence is fine.
-		}
+		wake();
 		this.renderer.domElement.setPointerCapture?.(event.pointerId);
 		const { x, y } = this.local(event);
 		const hit = this.pick(x, y);
@@ -444,14 +422,14 @@ export class Aquarium implements Tank, Host {
 			finger.mode = 'creature';
 			// A surprise has a sound of its own; an everyday play, a bubble's pop.
 			const surprise = hit.creature.react(hit.point, this);
-			if (this.sound) this.safe(surprise ? SURPRISE_SOUNDS[surprise] : pop);
+			this.hear(surprise ? SURPRISE_SOUNDS[surprise] : pop);
 		} else if (this.happenings.touch(x, y) || this.together.touch(x, y)) {
 			finger.mode = 'creature';
 		} else {
 			this.dropFood(world);
 			this.effects.ring(world);
 			this.effects.bubbles(world, 4, 0.2);
-			if (this.sound) this.safe(pop);
+			this.hear(pop);
 		}
 		this.fingers.set(event.pointerId, finger);
 	};
@@ -469,8 +447,7 @@ export class Aquarium implements Tank, Host {
 			force.clampLength(0, 4);
 			for (const creature of this.creatures) {
 				const d = creature.position.distanceTo(world);
-				if (d < 2.6 && creature.mode === 'swim')
-					creature.nudge(force.clone().multiplyScalar(1 - d / 2.6));
+				if (d < 2.6 && creature.mode === 'swim') creature.nudge(force, 1 - d / 2.6);
 			}
 			if (delta.length() > 0.05 && Math.random() < 0.7) this.effects.bubbles(world, 1, 0.15);
 			this.ocean.current.x = THREE.MathUtils.clamp(this.ocean.current.x + delta.x * 0.8, -1.5, 1.5);
@@ -495,14 +472,6 @@ export class Aquarium implements Tank, Host {
 		this.fingers.delete(event.pointerId);
 	};
 
-	private safe(sound: () => void) {
-		try {
-			sound();
-		} catch {
-			// Silence is fine.
-		}
-	}
-
 	private resize() {
 		const width = Math.max(1, this.host.clientWidth);
 		const height = Math.max(1, this.host.clientHeight);
@@ -517,7 +486,11 @@ export class Aquarium implements Tank, Host {
 		const pixelsPerUnit = (height * ratio) / (2 * tanHalf);
 		this.effects.setScale(pixelsPerUnit);
 		this.ocean.setView(tanHalf, this.camera.aspect, pixelsPerUnit);
-		this.ocean.layout((z) => this.halfWidth(z));
+		// The layout follows only the screen's shape, not its resolution.
+		if (this.camera.aspect !== this.laidAspect) {
+			this.laidAspect = this.camera.aspect;
+			this.ocean.layout((z) => this.halfWidth(z));
+		}
 	}
 
 	/** If the board can't keep up, lowers the resolution, and raises it again once it can. */

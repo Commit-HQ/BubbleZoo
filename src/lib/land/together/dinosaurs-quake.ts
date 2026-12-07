@@ -17,9 +17,8 @@ import {
 	flatten,
 	glow,
 	near,
-	onScreen,
+	onVolcano,
 	painter,
-	pixels,
 	ramp,
 	smooth,
 	VOLCANO_REST,
@@ -28,6 +27,10 @@ import {
 import { Kind } from '../particles.ts';
 import { GROUND } from '../scenery.ts';
 import { fountain, plop, skip, stomp } from './dinosaurs-sounds.ts';
+import { pick } from '#lib/maths.ts';
+
+/** A push given to a creature: `nudge` adds it, and keeps nothing of it. */
+const shove = new THREE.Vector3();
 
 /** The volcano's fire and lava as built (scenery.ts), as the world's own eruption leaves them too. */
 const BUILT = { opacity: 0.55, size: 3.2, lava: 1 };
@@ -65,7 +68,6 @@ const PUFFS = 10;
 
 const SAND = ['#c8a879', '#a88a5f', '#d9bf8f'];
 const LAVA_COLOURS = ['#fff2a8', '#ffd04a', '#ff9a3c', '#ff5a2a'];
-const pick = <T>(list: readonly T[]) => list[Math.floor(Math.random() * list.length)];
 
 /**
  * The volcano's glow and lava, brightened by this world's gatherings. The world's own eruption may be
@@ -539,7 +541,7 @@ class Blast {
 				const half = this.host.halfWidth(critter.position.z);
 				// Hardest in the middle, and easing off as they near the side.
 				const push = RUN.push * (1 - smooth(Math.abs(critter.position.x) / (half * 0.85))) + 0.4;
-				critter.nudge(new THREE.Vector3(side * push * dt, 0, 0));
+				critter.nudge(shove.set(side * push * dt, 0, 0));
 				const next = this.hops.get(critter) ?? t + between(0, 0.5);
 				if (t >= next) {
 					critter.startle();
@@ -555,7 +557,7 @@ class Blast {
 
 	/** Whether a touch is on the volcano's cone, between its foot and its crater, or on a stone. */
 	hits(x: number, y: number) {
-		return this.onVolcano(x, y) || this.stoneAt(x, y) !== undefined;
+		return onVolcano(this.host, x, y, 0.3) || this.stoneAt(x, y) !== undefined;
 	}
 
 	touch(x: number, y: number) {
@@ -591,18 +593,6 @@ class Blast {
 				this.time < SINK[0] &&
 				near(this.host, stone.position, stone.size * 2, x, y)
 		);
-	}
-
-	private onVolcano(x: number, y: number) {
-		const volcano = this.host.props.volcano;
-		if (!volcano) return false;
-		const top = onScreen(this.host, volcano.crater);
-		const foot = volcano.crater.clone().setY(GROUND);
-		const bottom = onScreen(this.host, foot);
-		const t = (y - top.y) / (bottom.y - top.y);
-		if (t < -0.3 || t > 1) return false;
-		const half = (0.9 + 3.3 * Math.max(0, t)) * volcano.scale * pixels(this.host, foot);
-		return Math.abs(x - (top.x + (bottom.x - top.x) * t)) < half;
 	}
 
 	dispose() {

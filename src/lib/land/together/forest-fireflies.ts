@@ -140,13 +140,19 @@ export class Fireflies {
 			const lit = fly.tapped ? 1 : Math.min(1, fly.age / LIGHT);
 			const out = Math.min(1, (fly.life - fly.age) / OUT);
 			const pulse = 0.5 + 0.5 * Math.cos(fly.age * fly.pace + fly.phase);
-			this.position.set([fly.position.x, fly.position.y, fly.position.z], i * 3);
+			this.position[i * 3] = fly.position.x;
+			this.position[i * 3 + 1] = fly.position.y;
+			this.position[i * 3 + 2] = fly.position.z;
 			this.size[i] = fly.size * (0.85 + 0.15 * pulse);
 			this.alpha[i] = lit * out * fade * (0.4 + 0.6 * pulse * pulse);
 		}
 		this.geometry.setDrawRange(0, n);
-		for (const name of ['position', 'aSize', 'aAlpha'])
-			this.geometry.getAttribute(name).needsUpdate = true;
+		for (const name of ['position', 'aSize', 'aAlpha']) {
+			const attribute = this.geometry.getAttribute(name) as THREE.BufferAttribute;
+			attribute.clearUpdateRanges();
+			attribute.addUpdateRange(0, n * attribute.itemSize);
+			attribute.needsUpdate = true;
+		}
 		// As big on the screen as the world's own small things are.
 		this.material.uniforms.uScale.value = this.host.particles.material.uniforms.uScale.value;
 		this.points.visible = n > 0 && fade > 0;

@@ -11,9 +11,13 @@ import type { Gathering } from '#lib/worlds/together.ts';
 import type { Critter } from '../critter.ts';
 import { between, onScreen, ramp, smooth, type Host } from '../happenings.ts';
 import { Kind } from '../particles.ts';
-import { GROUND, type Swaying } from '../scenery.ts';
+import { cloudTexture, GROUND, type Swaying } from '../scenery.ts';
 import { Egg } from './dinosaurs-egg.ts';
 import { duststorm } from './dinosaurs-sounds.ts';
+import { pick } from '#lib/maths.ts';
+
+/** A push given to a creature: `nudge` adds it, and keeps nothing of it. */
+const shove = new THREE.Vector3();
 
 /** The name the dust darkens the world under (mood.ts). */
 const MOOD = 'dinosaurs-dust';
@@ -49,7 +53,6 @@ const LONGEST = 40;
 
 const DUST = ['#c8a879', '#b08d5c', '#d9bf8f'];
 const FORWARD = new THREE.Vector3(0, 0, 1);
-const pick = <T>(list: readonly T[]) => list[Math.floor(Math.random() * list.length)];
 
 // The haze: a veil of warm dust over the far valley, behind the creatures, thickest just above the ground and
 // fading at its foot, so it meets the sand without a line.
@@ -131,40 +134,23 @@ function whirlwindShape() {
  * each cloud takes its own brown.
  */
 function cloudPicture() {
-	const canvas = document.createElement('canvas');
-	canvas.width = 256;
-	canvas.height = 128;
-	const context = canvas.getContext('2d')!;
-	const puff = (x: number, y: number, r: number) => {
-		const gradient = context.createRadialGradient(x, y, 0, x, y, r);
-		gradient.addColorStop(0, 'rgba(255,255,255,1)');
-		gradient.addColorStop(0.6, 'rgba(255,255,255,0.95)');
-		gradient.addColorStop(1, 'rgba(255,255,255,0)');
-		context.fillStyle = gradient;
-		context.beginPath();
-		context.arc(x, y, r, 0, Math.PI * 2);
-		context.fill();
-	};
-	for (const [x, y, r] of [
-		[52, 92, 34],
-		[92, 70, 44],
-		[140, 60, 50],
-		[186, 76, 40],
-		[214, 96, 30],
-		[120, 100, 36],
-		[170, 102, 30],
-		[76, 104, 26]
-	])
-		puff(x, y, r);
-	context.globalCompositeOperation = 'source-atop';
-	const below = context.createLinearGradient(0, 20, 0, 124);
-	below.addColorStop(0, 'rgba(255,255,255,0)');
-	below.addColorStop(1, 'rgba(150,130,110,1)');
-	context.fillStyle = below;
-	context.fillRect(0, 0, 256, 128);
-	const texture = new THREE.CanvasTexture(canvas);
-	texture.colorSpace = THREE.SRGBColorSpace;
-	return texture;
+	return cloudTexture(
+		[
+			[52, 92, 34],
+			[92, 70, 44],
+			[140, 60, 50],
+			[186, 76, 40],
+			[214, 96, 30],
+			[120, 100, 36],
+			[170, 102, 30],
+			[76, 104, 26]
+		],
+		{
+			solid: 0.6,
+			core: 'rgba(255,255,255,0.95)',
+			shade: { from: 20, to: 124, colour: 'rgba(150,130,110,1)' }
+		}
+	);
 }
 
 /** The browns the dust clouds come in. */
@@ -328,8 +314,8 @@ class Storm {
 			for (const [i, critter] of critters.entries()) {
 				if (critter.mode !== 'live') continue;
 				const gusty = strength * (0.55 + 0.45 * Math.sin(t * 1.9 + i * 1.7));
-				const air = critter.way === 'fly' || critter.way === 'float';
-				critter.nudge(new THREE.Vector3(way * (air ? PUSH.fly : PUSH.walk) * gusty * dt, 0, 0));
+				const air = critter.airborne;
+				critter.nudge(shove.set(way * (air ? PUSH.fly : PUSH.walk) * gusty * dt, 0, 0));
 			}
 		}
 

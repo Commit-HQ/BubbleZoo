@@ -14,9 +14,10 @@ export class Mood {
 	/** 0 day, 1 deep night. */
 	night = 0;
 
-	/** How much `name` darkens the world now; set it again as it changes, every frame if it must. */
+	/** How much `name` darkens the world now; set it again as it changes, every frame if it must. None clears it. */
 	set(name: string, shade: Shade) {
-		this.shades.set(name, shade);
+		if ((shade.dim ?? 0) > 0 || (shade.night ?? 0) > 0) this.shades.set(name, shade);
+		else this.shades.delete(name);
 		this.compose();
 	}
 

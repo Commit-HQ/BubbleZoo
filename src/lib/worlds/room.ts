@@ -44,7 +44,7 @@ export function makingWay<T extends Resident>(residents: readonly T[]): T | unde
 export function goingHome<T extends Resident>(
 	residents: readonly T[],
 	now: number,
-	room: number = ROOM
+	room: number
 ): T | undefined {
 	const staying = residents.filter((resident) => resident.mode !== 'leave');
 	if (staying.length <= room) return undefined;
@@ -56,15 +56,24 @@ export function goingHome<T extends Resident>(
 	);
 }
 
+/** A child's drawing as the camera caught it (or as the computer coloured it): all a world needs of it. */
+export type Drawing = {
+	species: string;
+	/** The 1000 × 560 drawing area, in the colours from the paper. */
+	picture: HTMLCanvasElement;
+	/** The name as the child wrote it, if there is one. */
+	name?: HTMLCanvasElement;
+};
+
 /**
  * A creature as it was when its world left the screen, to bring it back as it was: where it was (or nowhere yet,
  * still coming in), which way it faced, and the child's drawing, or, for a sample, the seed the computer coloured
  * it with.
  */
-export type Keepsake<D> = {
+export type Keepsake = {
 	species: string;
 	at?: [number, number, number];
 	heading: number;
-	drawing?: D;
+	drawing?: Drawing;
 	seed?: number;
 };

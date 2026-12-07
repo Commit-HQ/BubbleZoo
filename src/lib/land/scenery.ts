@@ -5,19 +5,10 @@
 
 import * as THREE from 'three';
 import type { Prop, SceneConfig } from '#lib/worlds/types.ts';
+import { mulberry } from '#lib/sea/paint.ts';
 
 /** The ground's height in a land world. */
 export const GROUND = -3;
-
-export function mulberry(seed: number) {
-	return () => {
-		seed |= 0;
-		seed = (seed + 0x6d2b79f5) | 0;
-		let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-		t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-	};
-}
 
 const lambert = (
 	colour: THREE.ColorRepresentation,
@@ -178,46 +169,71 @@ export function sky(config: SceneConfig['sky'], horizon = true): Sky {
 	return { mesh, uniforms };
 }
 
-/** A cloud's picture: puffs on a flat bottom, white above and shaded below. */
-function cloudPicture(random: () => number, shade: string) {
+/**
+ * A cloud's picture, in white: round puffs (x, y, radius, on 256 × 128), solid out to `solid` of their radius,
+ * shaded towards `shade.colour` from `shade.from` down to `shade.to`, and, given a `bottom`, cut flat and soft
+ * there. Each cloud takes its own colour from its paint.
+ */
+export function cloudTexture(
+	puffs: [number, number, number][],
+	{
+		solid = 0.8,
+		core = '#ffffff',
+		shade,
+		bottom
+	}: {
+		solid?: number;
+		core?: string;
+		shade: { from: number; to: number; colour: string };
+		bottom?: number;
+	}
+) {
 	const canvas = document.createElement('canvas');
 	canvas.width = 256;
 	canvas.height = 128;
 	const context = canvas.getContext('2d')!;
-	const bottom = 104;
-	const puff = (x: number, y: number, r: number) => {
+	for (const [x, y, r] of puffs) {
 		const gradient = context.createRadialGradient(x, y, 0, x, y, r);
 		gradient.addColorStop(0, '#ffffff');
-		gradient.addColorStop(0.8, '#ffffff');
+		gradient.addColorStop(solid, core);
 		gradient.addColorStop(1, 'rgba(255,255,255,0)');
 		context.fillStyle = gradient;
 		context.beginPath();
 		context.arc(x, y, r, 0, Math.PI * 2);
 		context.fill();
-	};
-	const puffs = 4 + Math.floor(random() * 3);
-	for (let i = 0; i < puffs; i++) {
-		const t = i / (puffs - 1);
-		const r = (16 + 30 * Math.sin(Math.PI * (0.12 + 0.76 * t))) * (0.85 + random() * 0.35);
-		puff(36 + t * 184 + (random() - 0.5) * 10, bottom - r * 0.6 - random() * 8, r);
 	}
-	for (let x = 40; x <= 216; x += 22) puff(x, bottom - 12, 16);
 	context.globalCompositeOperation = 'source-atop';
-	const below = context.createLinearGradient(0, 36, 0, bottom);
+	const below = context.createLinearGradient(0, shade.from, 0, shade.to);
 	below.addColorStop(0, 'rgba(255,255,255,0)');
-	below.addColorStop(1, shade);
+	below.addColorStop(1, shade.colour);
 	context.fillStyle = below;
 	context.fillRect(0, 0, 256, 128);
-	// A flat, soft bottom.
-	context.globalCompositeOperation = 'destination-out';
-	const cut = context.createLinearGradient(0, bottom - 6, 0, bottom + 4);
-	cut.addColorStop(0, 'rgba(0,0,0,0)');
-	cut.addColorStop(1, 'rgba(0,0,0,1)');
-	context.fillStyle = cut;
-	context.fillRect(0, bottom - 6, 256, 128);
+	if (bottom !== undefined) {
+		context.globalCompositeOperation = 'destination-out';
+		const cut = context.createLinearGradient(0, bottom - 6, 0, bottom + 4);
+		cut.addColorStop(0, 'rgba(0,0,0,0)');
+		cut.addColorStop(1, 'rgba(0,0,0,1)');
+		context.fillStyle = cut;
+		context.fillRect(0, bottom - 6, 256, 128);
+	}
 	const texture = new THREE.CanvasTexture(canvas);
 	texture.colorSpace = THREE.SRGBColorSpace;
 	return texture;
+}
+
+/** A cloud's picture: puffs on a flat bottom, white above and shaded below. */
+function cloudPicture(random: () => number, shade: string) {
+	const bottom = 104;
+	const puffs: [number, number, number][] = [];
+	const count = 4 + Math.floor(random() * 3);
+	for (let i = 0; i < count; i++) {
+		const t = i / (count - 1);
+		const r = (16 + 30 * Math.sin(Math.PI * (0.12 + 0.76 * t))) * (0.85 + random() * 0.35);
+		const x = 36 + t * 184 + (random() - 0.5) * 10;
+		puffs.push([x, bottom - r * 0.6 - random() * 8, r]);
+	}
+	for (let x = 40; x <= 216; x += 22) puffs.push([x, bottom - 12, 16]);
+	return cloudTexture(puffs, { shade: { from: 36, to: bottom, colour: shade }, bottom });
 }
 
 const RAIN_GREY = new THREE.Color('#9aa3ad');

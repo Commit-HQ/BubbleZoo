@@ -5,6 +5,7 @@
 import type { Pt } from './art.ts';
 import type { Frame } from './scan.ts';
 import { speciesByIndex } from '#lib/worlds/index.ts';
+import type { Drawing } from '#lib/worlds/room.ts';
 
 export type ScanState =
 	| { kind: 'searching' }
@@ -13,7 +14,8 @@ export type ScanState =
 	| { kind: 'done'; species: string; thumbnail: string }
 	| { kind: 'remove' };
 
-export type Scanned = { species: string; picture: HTMLCanvasElement; name?: HTMLCanvasElement };
+/** What a scan gives: a drawing, as every world takes it. */
+export type Scanned = Drawing;
 
 type Reply =
 	| { id: number; found?: { speciesIndex: number; markers: number; quad: Pt[] } }

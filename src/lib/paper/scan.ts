@@ -6,7 +6,7 @@
 import { AR } from './aruco/aruco.js';
 import type { Pt } from './art.ts';
 import { apply, homography, type Homography } from './homography.ts';
-import { ART, artToMm, DICTIONARY, markerCorners, NAME, PAGE } from './sheet.ts';
+import { ART, DICTIONARY, markerCorners, markerOf, NAME, PAGE } from './sheet.ts';
 
 export type Frame = { width: number; height: number; data: Uint8ClampedArray };
 
@@ -37,11 +37,11 @@ export function findPage(frame: Frame, species: number): Found | undefined {
 	if (!markers.length) return undefined;
 	const groups = new Map<number, Map<number, Marker>>();
 	for (const marker of markers) {
-		const group = groups.get(marker.id >> 2) ?? new Map<number, Marker>();
-		const corner = marker.id & 3;
+		const { speciesIndex, corner } = markerOf(marker.id);
+		const group = groups.get(speciesIndex) ?? new Map<number, Marker>();
 		const known = group.get(corner);
 		if (!known || known.hammingDistance > marker.hammingDistance) group.set(corner, marker);
-		groups.set(marker.id >> 2, group);
+		groups.set(speciesIndex, group);
 	}
 	const [speciesIndex, group] = [...groups.entries()].sort((a, b) => b[1].size - a[1].size)[0];
 	let chosen = [...group.values()];
@@ -70,7 +70,7 @@ function solve(markers: Marker[]) {
 	const from: Pt[] = [];
 	const to: Pt[] = [];
 	for (const marker of markers) {
-		const corners = markerCorners(marker.id & 3);
+		const corners = markerCorners(markerOf(marker.id).corner);
 		marker.corners.forEach((c, k) => {
 			from.push(corners[k]);
 			to.push([c.x, c.y]);
@@ -81,7 +81,7 @@ function solve(markers: Marker[]) {
 
 /** How far a marker's corners stray from the homography, as a fraction of the marker's size. */
 function markerError(h: Homography, marker: Marker) {
-	const corners = markerCorners(marker.id & 3);
+	const corners = markerCorners(markerOf(marker.id).corner);
 	const size =
 		Math.hypot(
 			marker.corners[1].x - marker.corners[0].x,
@@ -355,9 +355,4 @@ export function extract(frame: Frame, found: Found, ink?: Uint8Array): Extracted
 		Math.round(((NAME.h - 1.4) / NAME.w) * 440)
 	);
 	return { picture, name: nameOf(nameCrop) };
-}
-
-/** Where a point of the drawing area lands in the photo (for tests). */
-export function artOnPhoto(found: Found, u: number, v: number) {
-	return apply(found.h, artToMm(u, v));
 }

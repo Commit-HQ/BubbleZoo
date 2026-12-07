@@ -181,7 +181,15 @@ export class Together {
 	 * across. It counts in that strip however far it goes, so one child sweeping along the board fills one strip,
 	 * not all those it crosses.
 	 */
-	drag(x0: number, y0: number, x1: number, y1: number, width: number, height: number, down = x0) {
+	drag(
+		x0: number,
+		y0: number,
+		x1: number,
+		y1: number,
+		width: number,
+		height: number,
+		down: number
+	) {
 		if (!this.counting('drag')) return;
 		const distance = Math.hypot(x1 - x0, y1 - y0);
 		this.measure.add('drag', down / width, distance / height);

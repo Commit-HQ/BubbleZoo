@@ -8,12 +8,13 @@
 import * as THREE from 'three';
 import { spline, type Pt } from '#lib/paper/art.ts';
 import {
-	bake,
+	baked,
 	between,
 	glow,
 	near,
 	onPlane,
 	onScreen,
+	part,
 	pixels,
 	smooth,
 	type Host
@@ -38,13 +39,6 @@ const MOONLIT = new THREE.Color(0.68, 0.72, 0.92);
 
 const v2 = ([x, y]: Pt) => new THREE.Vector2(x, y);
 
-/** A flat part of the cut-out: a shape of a colour, placed, ready to be baked with the others. */
-function part(geometry: THREE.BufferGeometry, colour: string, x = 0, y = 0, z = 0) {
-	const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: colour }));
-	mesh.position.set(x, y, z);
-	return mesh;
-}
-
 const blob = (points: Pt[], colour: string, z = 0) =>
 	part(new THREE.ShapeGeometry(new THREE.Shape(spline(points, true, 6).map(v2))), colour, 0, 0, z);
 const polygon = (points: Pt[], colour: string, z = 0) =>
@@ -65,14 +59,6 @@ function stroke(points: Pt[], width: number, colour: string, z = 0) {
 		right.push([points[i][0] - (nx * width) / 2, points[i][1] - (ny * width) / 2]);
 	}
 	return polygon([...left, ...right.reverse()], colour, z);
-}
-
-/** Bakes the parts into one shape with their colours in its corners, and lets go of their paints. */
-function baked(parts: THREE.Mesh[]) {
-	const paints = parts.map((p) => p.material as THREE.Material);
-	const geometry = bake(parts);
-	for (const paint of paints) paint.dispose();
-	return geometry;
 }
 
 const FEATHER = '#8b5e3c';

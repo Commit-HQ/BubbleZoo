@@ -317,7 +317,7 @@ export class Blizzard implements Gathering {
 		const t = this.time;
 		for (const critter of this.host.critters) {
 			if (critter.mode !== 'live') continue;
-			if (critter.way === 'fly' || critter.way === 'float') {
+			if (critter.airborne) {
 				critter.nudge(push.set(this.way * BUFFET * storm * (0.4 + gust) * dt, 0, 0));
 				continue;
 			}

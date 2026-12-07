@@ -8,6 +8,7 @@ import type { Shape } from '#lib/sea/mesh.ts';
 import { nextPlay, startPlays } from '#lib/worlds/plays.ts';
 import type { LandSpecies, Reaction } from '#lib/worlds/types.ts';
 import { Kind, type Food, type Particles } from './particles.ts';
+import { clamp, ease, wrap } from '#lib/maths.ts';
 
 const vertexShader = /* glsl */ `
 uniform float uInflate;
@@ -190,10 +191,6 @@ const tmp2 = new THREE.Vector3();
 const want = new THREE.Vector3();
 const spot = new THREE.Vector3();
 
-const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
-const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
-const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
-
 /**
  * What a touch set going. For a play that moves the creature, `from` is where it began and `ahead` the way it
  * goes on the screen (1 to the right); a loop-the-loop goes `up` (or down, -1) round a loop of radius `r`;
@@ -269,8 +266,6 @@ const LENGTHS: Record<Reaction, number> = {
 	shine: 2.6
 };
 
-let serial = 0;
-
 /** One soft disc for every shadow, scaled to each creature. */
 const shadowGeometry = new THREE.CircleGeometry(1, 24);
 
@@ -337,7 +332,6 @@ export function critterMaterial(species: LandSpecies, shape: Shape, map: THREE.T
 }
 
 export class Critter {
-	readonly id = ++serial;
 	readonly group = new THREE.Group();
 	readonly mesh: THREE.Mesh;
 	readonly material: THREE.ShaderMaterial;
@@ -421,6 +415,11 @@ export class Critter {
 		return this.species.motion.way;
 	}
 
+	/** Whether it lives in the air (or space) rather than on the ground or the water. */
+	get airborne() {
+		return this.way === 'fly' || this.way === 'float';
+	}
+
 	/** Its height in the world, at its size. */
 	private get tall() {
 		return this.height * this.scale;
@@ -495,7 +494,7 @@ export class Critter {
 		this.targetTime = 0;
 		if (!goodbye) return;
 		this.nameTime = 5;
-		const air = this.way === 'fly' || this.way === 'float';
+		const air = this.airborne;
 		this.action = {
 			kind: air ? 'spin' : 'jump',
 			time: 0,
@@ -574,8 +573,8 @@ export class Critter {
 		}
 	}
 
-	nudge(force: THREE.Vector3) {
-		this.push.add(force);
+	nudge(force: THREE.Vector3, scale = 1) {
+		this.push.addScaledVector(force, scale);
 	}
 
 	/** Where the mouth is in the world (for eating). */
@@ -680,7 +679,7 @@ export class Critter {
 				: (Math.random() * 2 - 1) * half * 0.95;
 		let y = this.groundY(field);
 		let zz = z;
-		if (this.way === 'fly' || this.way === 'float') {
+		if (this.airborne) {
 			const [low, high] = this.species.zone;
 			const band = this.way === 'fly' ? AIR : SPACE;
 			y = band[0] + (band[1] - band[0]) * (low + Math.random() * (high - low));
@@ -695,7 +694,7 @@ export class Critter {
 	 * on the ground count for those on the ground, and those in the air for those in the air.
 	 */
 	private crowdAt(field: Field, place: THREE.Vector3) {
-		const air = this.way === 'fly' || this.way === 'float';
+		const air = this.airborne;
 		const across = place.x / field.halfWidth(place.z);
 		const near = (other: THREE.Vector3) => {
 			const dx = (other.x / field.halfWidth(other.z) - across) / 0.3;
@@ -705,7 +704,7 @@ export class Critter {
 		let crowd = 0;
 		for (const other of field.critters) {
 			if (other === this || other.mode === 'leave') continue;
-			if ((other.way === 'fly' || other.way === 'float') !== air) continue;
+			if (other.airborne !== air) continue;
 			// One still coming in counts where it's going.
 			crowd +=
 				other.mode === 'enter' ? 2 * near(other.target) : near(other.position) + near(other.target);
@@ -734,10 +733,9 @@ export class Critter {
 		if (!food || food.eaten) return;
 		const mouth = this.mouthWorld(tmp2);
 		const reach = 0.35 + this.scale * 0.2;
-		const close =
-			this.way === 'fly' || this.way === 'float'
-				? food.position.distanceTo(mouth) < reach
-				: Math.hypot(food.position.x - mouth.x, food.position.z - this.position.z) < reach;
+		const close = this.airborne
+			? food.position.distanceTo(mouth) < reach
+			: Math.hypot(food.position.x - mouth.x, food.position.z - this.position.z) < reach;
 		if (close) {
 			field.eat(food, this);
 			this.eatTime = 0;
@@ -764,8 +762,10 @@ export class Critter {
 		)
 			this.pickTarget(field);
 		const food = this.mode === 'live' ? this.nearestFood(field, 6) : undefined;
-		const goal = food ?? { position: this.target };
-		want.copy(goal.position).sub(this.position).setY(0);
+		want
+			.copy(food?.position ?? this.target)
+			.sub(this.position)
+			.setY(0);
 		const distance = want.length();
 		want.normalize();
 		this.apart(field, want);
@@ -1038,7 +1038,7 @@ export class Critter {
 
 	/** Where it stays during a play: on the ground, or, in the air, where the play began. */
 	private restY(field: Field, action: Action) {
-		return this.way === 'fly' || this.way === 'float' ? action.from.y : this.floorY(field);
+		return this.airborne ? action.from.y : this.floorY(field);
 	}
 
 	/** Sparkles left behind as it goes, `rate` a second: a trail of magic. */

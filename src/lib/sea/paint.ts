@@ -63,6 +63,12 @@ export async function fakeColouring(
 	let coloured = 0;
 	const bands = Array.from({ length: 64 }, () => random() * 6);
 
+	const visit = (j: number) => {
+		if (!seen[j] && !line[j]) {
+			seen[j] = 1;
+			stack.push(j);
+		}
+	};
 	for (let start = 0; start < line.length; start++) {
 		if (line[start] || seen[start]) continue;
 		const pixels: number[] = [];
@@ -73,17 +79,10 @@ export async function fakeColouring(
 			pixels.push(i);
 			const x = i % width;
 			const y = (i - x) / width;
-			for (const j of [
-				x > 0 ? i - 1 : -1,
-				x < width - 1 ? i + 1 : -1,
-				y > 0 ? i - width : -1,
-				y < height - 1 ? i + width : -1
-			]) {
-				if (j >= 0 && !seen[j] && !line[j]) {
-					seen[j] = 1;
-					stack.push(j);
-				}
-			}
+			if (x > 0) visit(i - 1);
+			if (x < width - 1) visit(i + 1);
+			if (y > 0) visit(i - width);
+			if (y < height - 1) visit(i + width);
 		}
 		if (!shape.mask[start]) continue;
 		const inEye = eyes.some(({ x, y, r }) => {

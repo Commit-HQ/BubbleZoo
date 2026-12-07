@@ -154,7 +154,7 @@ export class Effects {
 			size: options.size ?? 0.15,
 			grow: options.grow ?? 0,
 			kind,
-			colour: options.colour ?? new THREE.Color(1, 1, 1),
+			colour: options.colour ?? white,
 			rise: options.rise ?? 0,
 			drag: options.drag ?? 1,
 			wobble: options.wobble ?? 0
@@ -163,16 +163,15 @@ export class Effects {
 
 	bubbles(at: THREE.Vector3, count: number, spread = 0.3) {
 		for (let i = 0; i < count; i++) {
-			const offset = new THREE.Vector3(
-				Math.random() - 0.5,
-				Math.random() - 0.5,
-				Math.random() - 0.5
-			).multiplyScalar(spread * 2);
-			this.add(Kind.Bubble, at.clone().add(offset), {
+			const where = spot
+				.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5)
+				.multiplyScalar(spread * 2)
+				.add(at);
+			this.add(Kind.Bubble, where, {
 				velocity: new THREE.Vector3((Math.random() - 0.5) * 0.3, 0.4 + Math.random() * 0.4, 0),
 				life: 3 + Math.random() * 3,
 				size: 0.06 + Math.random() * 0.14,
-				colour: new THREE.Color('#d8f6ff'),
+				colour: bubbleColour,
 				rise: 0.5,
 				drag: 0.6,
 				wobble: 0.6 + Math.random()
@@ -227,17 +226,16 @@ export class Effects {
 			life: 0.7,
 			size: 0.2,
 			grow: 2.6,
-			colour: new THREE.Color('#e8fbff')
+			colour: ringColour
 		});
 	}
 
 	update(dt: number, time: number, food: Food[]) {
 		let n = 0;
-		const alive: Particle[] = [];
 		for (const p of this.particles) {
 			p.age += dt;
 			if (p.age >= p.life) continue;
-			alive.push(p);
+			this.particles[n] = p;
 			p.velocity.multiplyScalar(Math.exp(-dt * p.drag));
 			p.velocity.y += p.rise * dt;
 			p.position.addScaledVector(p.velocity, dt);
@@ -248,8 +246,7 @@ export class Effects {
 				alpha = Math.min(1, p.age * 4) * (p.position.y > 5 ? 0 : 1) * (1 - Math.pow(k, 4));
 			this.write(n++, p.position, p.size * (1 + p.grow * k), p.kind, alpha, p.colour);
 		}
-		this.particles.length = 0;
-		this.particles.push(...alive);
+		this.particles.length = n;
 		for (const pellet of food) {
 			if (pellet.eaten || n >= MAX) continue;
 			const fade = pellet.age > 9 ? Math.max(0, 1 - (pellet.age - 9) / 2) : 1;
@@ -297,3 +294,8 @@ export class Effects {
 }
 
 const foodColour = new THREE.Color('#ffa23a');
+const bubbleColour = new THREE.Color('#d8f6ff');
+const ringColour = new THREE.Color('#e8fbff');
+const white = new THREE.Color(1, 1, 1);
+/** Where the next bubble starts: `add` copies it. */
+const spot = new THREE.Vector3();

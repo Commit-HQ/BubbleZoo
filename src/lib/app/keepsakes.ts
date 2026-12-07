@@ -5,10 +5,7 @@
 
 import type { Keepsake } from '#lib/worlds/room.ts';
 
-/** A child's drawing as the camera caught it: all a world needs to bring its creature back. */
-export type Drawing = { species: string; picture: HTMLCanvasElement; name?: HTMLCanvasElement };
-
-type Packed = Omit<Keepsake<Drawing>, 'drawing'> & { drawing?: { picture: Blob; name?: Blob } };
+type Packed = Omit<Keepsake, 'drawing'> & { drawing?: { picture: Blob; name?: Blob } };
 
 function blobOf(canvas: HTMLCanvasElement, type: string) {
 	return new Promise<Blob>((resolve, reject) =>
@@ -33,7 +30,7 @@ export class Keepsakes {
 	 * Keeps a world's creatures in place of what it kept before. A drawing as it was caught is 2 MB of pixels;
 	 * packed, it's a few dozen kB, so a board can keep every world full. A sample needs only its seed.
 	 */
-	keep(world: string, creatures: Keepsake<Drawing>[]) {
+	keep(world: string, creatures: Keepsake[]) {
 		const packed = Promise.all(
 			creatures.map(async ({ drawing, ...rest }) => ({
 				...rest,
@@ -51,7 +48,7 @@ export class Keepsakes {
 	}
 
 	/** The creatures a world kept, in the order they came; none if it hasn't been open, or if they're lost. */
-	async of(world: string): Promise<Keepsake<Drawing>[] | undefined> {
+	async of(world: string): Promise<Keepsake[] | undefined> {
 		try {
 			const packed = await this.worlds.get(world);
 			if (!packed) return undefined;

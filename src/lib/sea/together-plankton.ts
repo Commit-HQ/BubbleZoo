@@ -14,6 +14,9 @@ import type { Sea } from './together.ts';
 import { Dots } from './together-dots.ts';
 import { glint, morning, nightfall } from './together-sound.ts';
 import { NIGHTFALL, screenHeight, water } from './water.ts';
+import { between, clamp01, smooth } from '#lib/maths.ts';
+
+const random = Math.random;
 
 /** How dark the sea grows as the group gathers, just before night falls: a dusk. */
 const DUSK = 0.55;
@@ -40,14 +43,6 @@ const IDLE = 1.5;
 const GLINT = 0.12;
 
 const COLOURS = ['#5dffd6', '#4de1ff', '#8affc8', '#3fc8ff'].map((hex) => new THREE.Color(hex));
-
-const random = Math.random;
-const between = (low: number, high: number) => low + random() * (high - low);
-const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
-const smooth = (value: number) => {
-	const t = clamp01(value);
-	return t * t * (3 - 2 * t);
-};
 
 // A spark of plankton: a bright core in a soft halo, added to what's behind it, so it glows.
 const sparkShader = {

@@ -4,6 +4,7 @@
 // surface. All of it is simple shaders, so it runs on a weaker smart board too.
 
 import * as THREE from 'three';
+import { mulberry } from './paint.ts';
 import { FLOOR, nightGlsl, SURFACE, water, waterGlsl } from './water.ts';
 
 const background = {
@@ -213,16 +214,6 @@ const shaft = {
 		}`
 };
 
-function mulberry(seed: number) {
-	return () => {
-		seed |= 0;
-		seed = (seed + 0x6d2b79f5) | 0;
-		let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-		t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-	};
-}
-
 export class Ocean {
 	readonly group = new THREE.Group();
 	/** A finger's current, for the kelp: x is its strength, left or right, and y is where the finger is. */
@@ -303,7 +294,7 @@ export class Ocean {
 			object?.removeFromParent();
 			object?.traverse((child) => (child as THREE.Mesh).geometry?.dispose());
 		}
-		// A board that can't keep up lays the sea out again each time it lowers its resolution, so the old paints go.
+		// The sea is laid out again whenever the screen changes shape, so the old paints go.
 		for (const material of this.laid) material.dispose();
 		this.laid = [];
 		const random = mulberry(42);
