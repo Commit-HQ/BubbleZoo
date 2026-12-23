@@ -84,8 +84,7 @@ const hedgehog: LandSpecies = {
 	thickness: 0.7,
 	speed: 0.45,
 	zone: [0, 0],
-	rig: {},
-	motion: { way: 'walk', rate: 2.6, legs: 462, facesRight: true },
+	motion: { way: 'walk', rate: 2.6, legs: 462 },
 	reactions: ['roll', 'jump'],
 	surprise: 'twirl'
 };
@@ -237,8 +236,7 @@ const squirrel: LandSpecies = {
 	thickness: 0.6,
 	speed: 0.9,
 	zone: [0, 0],
-	rig: {},
-	motion: { way: 'hop', rate: 1.6, tail: [452, 440], head: [600, 260], facesRight: true },
+	motion: { way: 'hop', rate: 1.6, tail: [452, 440], head: [600, 260] },
 	reactions: ['flip', 'jump'],
 	surprise: 'soar'
 };
@@ -342,14 +340,12 @@ const fox: LandSpecies = {
 	thickness: 0.55,
 	speed: 0.85,
 	zone: [0, 0],
-	rig: {},
 	motion: {
 		way: 'walk',
 		rate: 1.6,
 		legs: 382,
 		tail: [322, 290],
-		head: [690, 256],
-		facesRight: true
+		head: [690, 256]
 	},
 	reactions: ['dash', 'jump'],
 	surprise: 'pounce'
@@ -465,7 +461,6 @@ const tawnyOwl: LandSpecies = {
 	thickness: 0.55,
 	speed: 0.8,
 	zone: [0.4, 0.95],
-	rig: {},
 	motion: { way: 'fly', rate: 1.2, wings: [380, 620] },
 	reactions: ['spin', 'wiggle'],
 	surprise: 'loop'
@@ -567,14 +562,12 @@ const deer: LandSpecies = {
 	thickness: 0.5,
 	speed: 0.8,
 	zone: [0, 0],
-	rig: {},
 	motion: {
 		way: 'walk',
 		rate: 1.4,
 		legs: 340,
 		head: [694, 222],
-		tail: [296, 262],
-		facesRight: true
+		tail: [296, 262]
 	},
 	reactions: ['jump', 'flip'],
 	surprise: 'bounce'
@@ -669,7 +662,6 @@ const brownBear: LandSpecies = {
 	thickness: 0.7,
 	speed: 0.45,
 	zone: [0, 0],
-	rig: {},
 	motion: { way: 'walk', rate: 1.4, legs: 484, wings: [372, 628] },
 	reactions: ['roar', 'wiggle'],
 	surprise: 'dance'

@@ -6,20 +6,12 @@
 // its head, with a few hearts.
 
 import * as THREE from 'three';
-import { spline, type Pt } from '#lib/paper/art.ts';
-import {
-	baked,
-	between,
-	glow,
-	near,
-	onPlane,
-	onScreen,
-	part,
-	pixels,
-	smooth,
-	type Host
-} from '../happenings.ts';
-import { Kind } from '../particles.ts';
+import { bake, blobMesh, free, painter, part, shapeMesh, stroke } from '#lib/engine/cutouts.ts';
+import { near, onPlane, onScreen, pixels } from '#lib/engine/view.ts';
+import { between, clamp01, pick, smooth } from '#lib/maths.ts';
+import type { Pt } from '#lib/paper/art.ts';
+import { glow, type Host } from '../happenings.ts';
+import { HEARTS, Kind } from '../particles.ts';
 import { hoot } from './forest-sounds.ts';
 import { trees } from './forest-trees.ts';
 
@@ -31,35 +23,19 @@ const TALL = 1.32;
 const ON_SCREEN = 0.16;
 const OF_TREE = 0.5;
 /** Seconds its flight in, and out, takes. */
-export const FLIGHT = 3;
+const FLIGHT = 3;
 /** Seconds between the hoots it makes by itself, at least and at most. */
 const HOOTS: [number, number] = [4.5, 7];
 /** How its feathers are lit by the moon at full night: a little blue, and lighter than the trees. */
 const MOONLIT = new THREE.Color(0.68, 0.72, 0.92);
 
-const v2 = ([x, y]: Pt) => new THREE.Vector2(x, y);
-
-const blob = (points: Pt[], colour: string, z = 0) =>
-	part(new THREE.ShapeGeometry(new THREE.Shape(spline(points, true, 6).map(v2))), colour, 0, 0, z);
-const polygon = (points: Pt[], colour: string, z = 0) =>
-	part(new THREE.ShapeGeometry(new THREE.Shape(points.map(v2))), colour, 0, 0, z);
+const paint = painter();
+const blob = (points: Pt[], colour: string, z = 0) => blobMesh(points, paint(colour), z);
+const polygon = (points: Pt[], colour: string, z: number) => shapeMesh(points, paint(colour), z);
+const line = (points: Pt[], width: number, colour: string, z: number) =>
+	polygon(stroke(points, width), colour, z);
 const disc = (x: number, y: number, r: number, colour: string, z = 0) =>
 	part(new THREE.CircleGeometry(r, 20), colour, x, y, z);
-
-/** A line of a width through the points, with square ends. */
-function stroke(points: Pt[], width: number, colour: string, z = 0) {
-	const left: Pt[] = [];
-	const right: Pt[] = [];
-	for (let i = 0; i < points.length; i++) {
-		const a = points[Math.max(0, i - 1)];
-		const b = points[Math.min(points.length - 1, i + 1)];
-		const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-		const [nx, ny] = [-(b[1] - a[1]) / length, (b[0] - a[0]) / length];
-		left.push([points[i][0] + (nx * width) / 2, points[i][1] + (ny * width) / 2]);
-		right.push([points[i][0] - (nx * width) / 2, points[i][1] - (ny * width) / 2]);
-	}
-	return polygon([...left, ...right.reverse()], colour, z);
-}
 
 const FEATHER = '#8b5e3c';
 const DARK = '#6e4630';
@@ -68,7 +44,7 @@ const MARK = '#a47a4e';
 
 /** Its body, from its feet up to its neck: the tail hanging down behind, the pale belly with its marks, and feet. */
 function bodyShape() {
-	const parts = [
+	const parts: THREE.Mesh[] = [
 		polygon(
 			[
 				[-0.1, 0.08],
@@ -119,7 +95,7 @@ function bodyShape() {
 		[0.08, 0.22]
 	])
 		parts.push(
-			stroke(
+			line(
 				[
 					[x - 0.045, y + 0.035],
 					[x, y],
@@ -132,12 +108,12 @@ function bodyShape() {
 		);
 	for (const x of [-0.1, 0.1])
 		for (const dx of [-0.045, 0, 0.045]) parts.push(disc(x + dx, -0.005, 0.032, '#f0a13a', 0.06));
-	return baked(parts);
+	return bake(parts);
 }
 
 /** A folded wing, hanging down from its shoulder at the origin, on the left; the right one is its mirror. */
 function wingShape() {
-	return baked([
+	return bake([
 		blob(
 			[
 				[0.03, 0.03],
@@ -151,7 +127,7 @@ function wingShape() {
 			],
 			DARK
 		),
-		stroke(
+		line(
 			[
 				[-0.11, -0.36],
 				[0.06, -0.31]
@@ -160,7 +136,7 @@ function wingShape() {
 			MARK,
 			0.005
 		),
-		stroke(
+		line(
 			[
 				[-0.09, -0.48],
 				[0.04, -0.45]
@@ -180,11 +156,11 @@ function headShape() {
 				[side * 0.16, 0.32],
 				[side * 0.42, 0.6],
 				[side * 0.36, 0.22]
-			].map(([x, y]) => [x, y] as Pt),
+			],
 			DARK,
 			-0.005
 		);
-	return baked([
+	return bake([
 		tuft(-1),
 		tuft(1),
 		blob(
@@ -207,7 +183,7 @@ function headShape() {
 
 /** Its face, on the head: the pale disc round the eyes, pink cheeks, and the beak. */
 function faceShape() {
-	return baked([
+	return bake([
 		disc(-0.14, 0.2, 0.17, '#d9b98c'),
 		disc(0.14, 0.2, 0.17, '#d9b98c'),
 		disc(-0.29, 0.07, 0.045, '#f2a0a0', 0.005),
@@ -234,14 +210,14 @@ function eyeShape() {
 		parts.push(disc(side * EYE.x + 0.005, EYE.y - 0.01, 0.068, '#2b1d14', 0.03));
 		parts.push(disc(side * EYE.x + 0.03, EYE.y + 0.025, 0.024, '#ffffff', 0.04));
 	}
-	return baked(parts);
+	return bake(parts);
 }
 
 /**
  * A branch that grows out of a trunk for the owl, from its root at the origin along +x, tapering, `reach` out to
  * where the owl sits and a little beyond, with a twig and two leaves past the owl.
  */
-function branchShape(reach: number) {
+function branch(reach: number, trunk: THREE.Color) {
 	const end = reach + 0.68;
 	const outline: Pt[] = [
 		[0, -0.13],
@@ -257,7 +233,6 @@ function branchShape(reach: number) {
 		[end * 0.4, 0.09],
 		[0, 0.15]
 	];
-	const bark = new THREE.ShapeGeometry(new THREE.Shape(outline.map(v2)));
 	const leaf = (x: number, y: number, turn: number, colour: string) => {
 		const mesh = blob(
 			[
@@ -274,17 +249,19 @@ function branchShape(reach: number) {
 		mesh.rotation.z = turn;
 		return mesh;
 	};
-	return {
-		bark,
-		leaves: baked([
-			leaf(reach + 0.63, 0.27, 0.5, '#d98a3a'),
-			leaf(reach + 0.62, 0.27, 2.3, '#c75a34')
-		])
-	};
+	const leaves = bake([
+		leaf(reach + 0.63, 0.27, 0.5, '#d98a3a'),
+		leaf(reach + 0.62, 0.27, 2.3, '#c75a34')
+	]);
+	const side = THREE.DoubleSide;
+	return new THREE.Group().add(
+		shapeMesh(outline, new THREE.MeshLambertMaterial({ color: trunk, side })),
+		new THREE.Mesh(leaves, new THREE.MeshLambertMaterial({ vertexColors: true, side }))
+	);
 }
 
 /** Where the owl sits: on a branch out of a tree, towards the middle of the screen, in front of its leaves. */
-export type Perch = {
+type Perch = {
 	/** The tree, whose sway the owl and its branch follow. */
 	tree: THREE.Object3D;
 	/** Its feet on the branch, and the branch's root at the trunk, on the upright plane in front of the tree. */
@@ -297,7 +274,6 @@ export type Perch = {
 	trunk: THREE.Color;
 };
 
-const raycaster = new THREE.Raycaster();
 const foot = new THREE.Vector3();
 const UPRIGHT = new THREE.Vector3(0, 0, 1);
 
@@ -332,31 +308,16 @@ export function findPerch(host: Host): Perch | undefined {
 			top > height * 0.08;
 		if (!fits) continue;
 		// Something in front of it (a tree or a bush nearer the children) would hide it.
-		let hidden = 0;
-		for (const up of [0.3, 0.75, 1.1]) {
+		const hidden = [0.3, 0.75, 1.1].filter((up) => {
 			const spot = at.clone().setY(at.y + up * size);
 			const from = host.camera.position;
-			raycaster.set(from, spot.clone().sub(from).normalize());
-			raycaster.far = from.distanceTo(spot) - 0.05;
-			if (
-				raycaster
-					.intersectObject(host.props.group, true)
-					.some((hit) => hit.object.parent !== object)
-			)
-				hidden++;
-		}
-		raycaster.far = Infinity;
-		const score = owlPixels - hidden * 60;
-		if (!best || score > best.score)
-			best = {
-				tree: object,
-				at,
-				root,
-				side,
-				size,
-				trunk,
-				score
-			};
+			const way = spot.clone().sub(from).normalize();
+			return new THREE.Raycaster(from, way, 0, from.distanceTo(spot) - 0.05)
+				.intersectObject(host.props.group, true)
+				.some((hit) => hit.object.parent !== object);
+		});
+		const score = owlPixels - hidden.length * 60;
+		if (!best || score > best.score) best = { tree: object, at, root, side, size, trunk, score };
 	}
 	return best;
 }
@@ -368,18 +329,20 @@ export class Owl {
 	private readonly root = new THREE.Group();
 	/** Where the owl is, before its tree's sway. */
 	private readonly owl = new THREE.Group();
-	private readonly body: THREE.Mesh;
+	private readonly feathers = new THREE.MeshBasicMaterial({
+		vertexColors: true,
+		side: THREE.DoubleSide,
+		fog: false
+	});
+	private readonly body = new THREE.Mesh(bodyShape(), this.feathers);
 	private readonly wings: THREE.Group[] = [];
 	private readonly head = new THREE.Group();
 	private readonly face = new THREE.Group();
 	private readonly lids: THREE.Mesh[] = [];
-	private readonly moonlight: THREE.Sprite;
-	private readonly branch = new THREE.Group();
-	private readonly feathers: THREE.MeshBasicMaterial;
-	private readonly eyes: THREE.MeshBasicMaterial;
-	private readonly bark: THREE.MeshLambertMaterial;
-	private readonly leaves: THREE.MeshLambertMaterial;
-	private readonly geometries: THREE.BufferGeometry[] = [];
+	/** A soft moonlit glow behind it, so it stands out against the dark leaves. */
+	private readonly moonlight = glow('#c8d6ff', 2.2, 0);
+	/** The branch, from the trunk out under where the owl sits. */
+	private readonly branch: THREE.Group;
 	private readonly from = new THREE.Vector3();
 	private readonly to = new THREE.Vector3();
 	private phase: Phase = 'away';
@@ -405,37 +368,14 @@ export class Owl {
 		private readonly host: Host,
 		private readonly perch: Perch
 	) {
-		this.feathers = new THREE.MeshBasicMaterial({
-			vertexColors: true,
-			side: THREE.DoubleSide,
-			fog: false
-		});
-		this.eyes = new THREE.MeshBasicMaterial({
-			vertexColors: true,
-			side: THREE.DoubleSide,
-			fog: false
-		});
-		this.bark = new THREE.MeshLambertMaterial({ color: perch.trunk, side: THREE.DoubleSide });
-		this.leaves = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-		const keep = <T extends THREE.BufferGeometry>(geometry: T) => {
-			this.geometries.push(geometry);
-			return geometry;
-		};
-
-		// The branch, from the trunk out under where the owl sits.
-		const branch = branchShape(perch.at.distanceTo(perch.root) / perch.size);
-		this.branch.add(
-			new THREE.Mesh(keep(branch.bark), this.bark),
-			new THREE.Mesh(keep(branch.leaves), this.leaves)
-		);
+		this.branch = branch(perch.at.distanceTo(perch.root) / perch.size, perch.trunk);
 		this.branch.scale.set(perch.side * perch.size, perch.size, perch.size);
 		this.branch.position.copy(perch.root).setY(perch.root.y - 0.06 * perch.size);
 		this.branch.position.z -= 0.02;
 		this.root.add(this.branch);
 
-		this.body = new THREE.Mesh(keep(bodyShape()), this.feathers);
 		this.owl.add(this.body);
-		const wing = keep(wingShape());
+		const wing = wingShape();
 		for (const side of [-1, 1]) {
 			const pivot = new THREE.Group();
 			pivot.position.set(side * 0.3, 0.62, 0.04);
@@ -445,11 +385,14 @@ export class Owl {
 			this.owl.add(pivot);
 		}
 		this.head.position.set(0, 0.72, 0.05);
-		this.head.add(new THREE.Mesh(keep(headShape()), this.feathers));
-		this.face.add(new THREE.Mesh(keep(faceShape()), this.feathers));
-		this.face.add(new THREE.Mesh(keep(eyeShape()), this.eyes));
+		this.head.add(new THREE.Mesh(headShape(), this.feathers));
+		this.face.add(
+			new THREE.Mesh(faceShape(), this.feathers),
+			// The same paint, but never darkened by the night.
+			new THREE.Mesh(eyeShape(), this.feathers.clone())
+		);
 		// An eyelid: a disc of its feathers over each eye, which closes from the top down.
-		const lid = keep(baked([disc(0, 0, EYE.r * 1.1, FEATHER)]));
+		const lid = bake([disc(0, 0, EYE.r * 1.1, FEATHER)]);
 		for (const side of [-1, 1]) {
 			const mesh = new THREE.Mesh(lid, this.feathers);
 			mesh.position.set(side * EYE.x, EYE.y, 0.05);
@@ -459,8 +402,6 @@ export class Owl {
 		this.face.position.z = 0.01;
 		this.head.add(this.face);
 		this.owl.add(this.head);
-		// A soft moonlit glow behind it, so it stands out against the dark leaves.
-		this.moonlight = glow('#c8d6ff', 2.2, 0);
 		this.moonlight.position.set(0, 0.62, -0.1);
 		this.owl.add(this.moonlight);
 		this.owl.scale.setScalar(perch.size);
@@ -498,10 +439,6 @@ export class Owl {
 		this.to.copy(onPlane(this.host, edge, -0.05 * height, this.perch.at.z));
 		this.phase = 'out';
 		this.time = 0;
-	}
-
-	get perched() {
-		return this.phase === 'perched';
 	}
 
 	/** Moves it on; `night` lights its feathers by the moon, and its glow. False once it's gone, branch and all. */
@@ -551,7 +488,7 @@ export class Owl {
 		}
 
 		// The branch grows out of its trunk before the owl comes, and goes back in after it's gone.
-		this.grown = Math.min(1, Math.max(0, this.grown + this.growing * dt * 0.8));
+		this.grown = clamp01(this.grown + this.growing * dt * 0.8);
 		this.branch.scale.x = this.perch.side * this.perch.size * smooth(this.grown);
 		this.branch.visible = this.grown > 0.01;
 
@@ -570,7 +507,7 @@ export class Owl {
 		this.nextLook -= dt;
 		if (this.nextLook <= 0) {
 			this.nextLook = between(2.5, 5);
-			this.looking = [-1, 0, 1, 0][Math.floor(Math.random() * 4)];
+			this.looking = pick([-1, 0, 1, 0]);
 		}
 		this.turning = Math.max(0, this.turning - dt);
 		const aim = this.turning > 0 ? this.turn : this.looking;
@@ -595,8 +532,7 @@ export class Owl {
 
 		// Lit by the moon at night; its eyes shine anyway.
 		this.feathers.color.setRGB(1, 1, 1).lerp(MOONLIT, night);
-		(this.moonlight.material as THREE.SpriteMaterial).opacity =
-			0.3 * night * (this.phase === 'perched' ? 1 : 0.6);
+		this.moonlight.material.opacity = 0.3 * night * (this.phase === 'perched' ? 1 : 0.6);
 
 		return this.phase !== 'gone' || this.grown > 0;
 	}
@@ -621,15 +557,15 @@ export class Owl {
 			.add(new THREE.Vector3(0, 0.6 * this.perch.size, 0));
 	}
 
-	hits(x: number, y: number) {
+	/**
+	 * A child's touch: true when it's on the owl, which hoots, flaps its wings and turns its head to look, with a
+	 * few hearts.
+	 */
+	touch(x: number, y: number) {
 		if (this.phase === 'away' || this.phase === 'gone') return false;
-		return near(this.host, this.middle(), 0.55 * this.perch.size, x, y);
-	}
-
-	/** A child touched it: it hoots, flaps its wings and turns its head to look, with a few hearts. */
-	touch() {
+		if (!near(this.host, this.middle(), 0.55 * this.perch.size, x, y)) return false;
 		// A hoot at a time, however many children touch it.
-		if (this.touched < OWL_TOUCH) return;
+		if (this.touched < OWL_TOUCH) return true;
 		this.touched = 0;
 		this.call(0.11);
 		this.flapping = 1.4;
@@ -637,20 +573,15 @@ export class Owl {
 		this.turn = this.look > 0 ? -1 : 1;
 		this.blinking = 0.2;
 		const head = this.middle().add(new THREE.Vector3(0, 0.45 * this.perch.size, 0));
-		this.host.particles.burst(Kind.Heart, head, ['#ff6fb1', '#ff8fa3'], 7, {
-			size: 0.4,
-			speed: 1.3
-		});
+		this.host.particles.burst(Kind.Heart, head, HEARTS, 7, { size: 0.4, speed: 1.3 });
 		this.host.particles.burst(Kind.Sparkle, head, ['#fff6b0', '#ffe27a'], 8, {
 			size: 0.3,
 			speed: 1.6
 		});
+		return true;
 	}
 
 	dispose() {
-		for (const geometry of this.geometries) geometry.dispose();
-		for (const material of [this.feathers, this.eyes, this.bark, this.leaves]) material.dispose();
-		(this.moonlight.material as THREE.Material).dispose();
-		this.root.removeFromParent();
+		free(this.root);
 	}
 }

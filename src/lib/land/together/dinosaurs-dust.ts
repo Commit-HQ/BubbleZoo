@@ -6,18 +6,17 @@
 // and the wind has uncovered a big speckled egg in the sand, which hatches (dinosaurs-egg.ts).
 
 import * as THREE from 'three';
+import { free } from '#lib/engine/cutouts.ts';
+import { worldVertex } from '#lib/engine/glsl.ts';
+import { onScreen } from '#lib/engine/view.ts';
+import { between, clamp01, pick, ramp, smooth } from '#lib/maths.ts';
 import { gust } from '#lib/media/sound.ts';
 import type { Gathering } from '#lib/worlds/together.ts';
-import type { Critter } from '../critter.ts';
-import { between, onScreen, ramp, smooth, type Host } from '../happenings.ts';
+import type { Host } from '../happenings.ts';
 import { Kind } from '../particles.ts';
-import { cloudTexture, GROUND, type Swaying } from '../scenery.ts';
+import { cloudTexture, GROUND } from '../scenery.ts';
 import { Egg } from './dinosaurs-egg.ts';
 import { duststorm } from './dinosaurs-sounds.ts';
-import { pick } from '#lib/maths.ts';
-
-/** A push given to a creature: `nudge` adds it, and keeps nothing of it. */
-const shove = new THREE.Vector3();
 
 /** The name the dust darkens the world under (mood.ts). */
 const MOOD = 'dinosaurs-dust';
@@ -56,33 +55,25 @@ const FORWARD = new THREE.Vector3(0, 0, 1);
 
 // The haze: a veil of warm dust over the far valley, behind the creatures, thickest just above the ground and
 // fading at its foot, so it meets the sand without a line.
-const hazeVertex = /* glsl */ `
-varying float vY;
-void main() {
-	vec4 world = modelMatrix * vec4(position, 1.0);
-	vY = world.y;
-	gl_Position = projectionMatrix * viewMatrix * world;
-}
-`;
-
 const hazeFragment = /* glsl */ `
 uniform vec3 uColour;
 uniform float uAlpha;
 uniform float uGround;
-varying float vY;
+varying vec3 vWorld;
 void main() {
-	float a = smoothstep(uGround, uGround + 2.5, vY) * mix(1.0, 0.55, smoothstep(uGround + 3.0, uGround + 16.0, vY));
+	float up = vWorld.y - uGround;
+	float a = smoothstep(0.0, 2.5, up) * mix(1.0, 0.55, smoothstep(3.0, 16.0, up));
 	gl_FragColor = vec4(uColour, a * uAlpha);
 	#include <colorspace_fragment>
 }
 `;
 
-function haze(host: Host) {
-	const width = host.halfWidth(HAZE.z) * 2.4;
+/** The haze, a unit wide. */
+function haze() {
 	const mesh = new THREE.Mesh(
-		new THREE.PlaneGeometry(width, 24),
+		new THREE.PlaneGeometry(1, 24),
 		new THREE.ShaderMaterial({
-			vertexShader: hazeVertex,
+			vertexShader: worldVertex,
 			fragmentShader: hazeFragment,
 			uniforms: {
 				uColour: { value: new THREE.Color(HAZE.colour) },
@@ -175,30 +166,9 @@ type Cloud = {
 	phase: number;
 };
 
-/** Makes the palms and ferns bend more in the wind than they do, and puts them back as they were. */
-class Bend {
-	private readonly kept = new Map<Swaying, number>();
-
-	constructor(private readonly host: Host) {}
-
-	/** `amount` times as much as they lean by themselves; 1 puts them back. */
-	set(amount: number) {
-		if (amount <= 1) return this.restore();
-		for (const swaying of this.host.props.swaying) {
-			if (!this.kept.has(swaying)) this.kept.set(swaying, swaying.lean);
-			swaying.lean = this.kept.get(swaying)! * amount;
-		}
-	}
-
-	restore() {
-		for (const [swaying, lean] of this.kept) swaying.lean = lean;
-		this.kept.clear();
-	}
-}
-
 /** The storm itself, once the group made it: its clouds of dust, the egg it uncovers, and its clock. */
 class Storm {
-	readonly clouds: THREE.InstancedMesh[];
+	private readonly clouds: THREE.InstancedMesh[];
 	private readonly list: Cloud[][] = [[], []];
 	private readonly picture = cloudPicture();
 	private readonly material = new THREE.MeshBasicMaterial({
@@ -214,8 +184,6 @@ class Storm {
 	private readonly turn = new THREE.Quaternion();
 	private readonly spot = new THREE.Vector3();
 	private readonly size = new THREE.Vector3();
-	private readonly startles: { at: number; critter: Critter }[] = [];
-	private shaken = false;
 
 	constructor(
 		private readonly host: Host,
@@ -239,6 +207,22 @@ class Storm {
 		this.egg = this.lay();
 		host.hear(() => duststorm(STORM.settled - 1, 0.07));
 		host.hear(() => gust(3, 0.05));
+		host.later(STORM.drop + 1.5, () => this.shake());
+	}
+
+	/** As it drops, each creature gives itself a shake, and the dust flies off it. */
+	private shake() {
+		const { host } = this;
+		for (const critter of host.creatures)
+			host.later(between(0, 1.6), () => {
+				if (critter.mode !== 'live') return;
+				critter.startle();
+				host.particles.burst(Kind.Puff, critter.position, DUST, 6, {
+					size: 0.5,
+					speed: 1.4,
+					gravity: 0.5
+				});
+			});
 	}
 
 	/**
@@ -276,7 +260,7 @@ class Storm {
 				const x = side * share * half;
 				const at = onScreen(this.host, new THREE.Vector3(x, GROUND, EGG_Z));
 				let crowd = at.x < width * 0.22 && at.y > height * 0.62 ? 10 : 0;
-				for (const critter of this.host.critters) {
+				for (const critter of this.host.creatures) {
 					const other = onScreen(this.host, critter.position);
 					crowd += Math.exp(-(((other.x - at.x) / (width * 0.12)) ** 2));
 				}
@@ -305,36 +289,17 @@ class Storm {
 		this.time += dt;
 		const t = this.time;
 		const strength = this.strength;
-		const { particles, critters } = this.host;
+		const { particles, creatures } = this.host;
 		const way = this.way;
 
 		// The wind, and the creatures blown along in its gusts.
 		if (strength > 0.01) {
 			particles.wind.x += (way * WIND.storm * strength - particles.wind.x) * Math.min(1, dt * 3);
-			for (const [i, critter] of critters.entries()) {
+			for (const [i, critter] of creatures.entries()) {
 				if (critter.mode !== 'live') continue;
 				const gusty = strength * (0.55 + 0.45 * Math.sin(t * 1.9 + i * 1.7));
-				const air = critter.airborne;
-				critter.nudge(shove.set(way * (air ? PUSH.fly : PUSH.walk) * gusty * dt, 0, 0));
+				critter.nudge(way * (critter.airborne ? PUSH.fly : PUSH.walk) * gusty * dt);
 			}
-		}
-
-		// As it drops, each creature gives itself a shake, and the dust flies off it.
-		if (!this.shaken && t >= STORM.drop + 1.5) {
-			this.shaken = true;
-			for (const critter of critters) this.startles.push({ at: t + between(0, 1.6), critter });
-		}
-		for (let i = this.startles.length - 1; i >= 0; i--) {
-			const { at, critter } = this.startles[i];
-			if (at > t) continue;
-			this.startles.splice(i, 1);
-			if (critter.mode !== 'live' || critter.dead) continue;
-			critter.startle();
-			particles.burst(Kind.Puff, critter.position, DUST, 6, {
-				size: 0.5,
-				speed: 1.4,
-				gravity: 0.5
-			});
 		}
 
 		this.blow(dt);
@@ -410,22 +375,17 @@ class Storm {
 
 	dispose() {
 		this.egg.dispose();
-		for (const mesh of this.clouds) mesh.removeFromParent();
-		this.clouds[0].geometry.dispose();
-		for (const mesh of this.clouds) mesh.dispose();
-		this.material.dispose();
+		for (const mesh of this.clouds) free(mesh);
 		this.picture.dispose();
 	}
 }
 
 export class DustStorm implements Gathering {
 	private level = 0;
-	/** Whether the gathering has the world hazy now, so it's cleared however the gathering stops. */
-	private dimmed = false;
 	/** The way the wind blows, 1 to the right: the way the children dragged most. */
 	private way = Math.random() < 0.5 ? -1 : 1;
-	private veil: THREE.Mesh | undefined;
-	private whirlShape: THREE.BufferGeometry | undefined;
+	private readonly veil = haze();
+	private readonly whirlShape = whirlwindShape();
 	private readonly whirlPaint = new THREE.MeshBasicMaterial({
 		vertexColors: true,
 		transparent: true,
@@ -434,38 +394,29 @@ export class DustStorm implements Gathering {
 		side: THREE.DoubleSide
 	});
 	private readonly whirls: Whirl[] = [];
-	private readonly bend: Bend;
 	private storm: Storm | undefined;
 	private swirls = 0;
 	private sound = 0;
-	private time = 0;
 
 	constructor(private readonly host: Host) {
-		this.bend = new Bend(host);
+		this.hazy(0);
+		host.scene.add(this.veil);
 	}
 
 	gather(dt: number, level: number) {
 		this.level = level;
+		// The sky goes hazy, ochre and grey.
+		this.host.mood.set(MOOD, { dim: DIM.gather * level });
+		this.hazy(HAZE.gather * smooth(level * 1.3));
 		// Nothing at all until the group starts, and once it has all died away.
-		if (level <= 0 && !this.veil && !this.whirls.length) {
-			if (this.dimmed) this.host.mood.clear(MOOD);
-			this.dimmed = false;
-			return;
-		}
-		this.time += dt;
-		const { particles, mood } = this.host;
+		if (level <= 0 && !this.whirls.length) return;
+		const { particles } = this.host;
 		if (Math.abs(particles.wind.x) > 0.4) this.way = Math.sign(particles.wind.x);
 
 		// The wind rises with the group, the way they drag.
 		const wind = this.way * WIND.gather * level;
 		if (Math.abs(particles.wind.x) < Math.abs(wind))
 			particles.wind.x += (wind - particles.wind.x) * Math.min(1, dt * 2);
-
-		// The sky goes hazy, ochre and grey.
-		if (level > 0) mood.set(MOOD, { dim: DIM.gather * level });
-		else mood.clear(MOOD);
-		this.dimmed = level > 0;
-		this.hazy(HAZE.gather * smooth(level * 1.3));
 
 		// Dust rises off the ground in swirls, more and more.
 		this.swirls -= dt * SWIRLS * level * level;
@@ -494,25 +445,19 @@ export class DustStorm implements Gathering {
 			this.sound = 3.4;
 			this.host.hear(() => gust(4, 0.015 + 0.035 * level));
 		}
-		if (level <= 0 && !this.whirls.length) this.calm();
 	}
 
-	/** The haze over the far valley, as thick as `alpha`; it's made only when it shows. */
+	/** The haze over the far valley, as thick as `alpha`, all across the screen and a little beyond. */
 	private hazy(alpha: number) {
-		if (alpha <= 0.001 && !this.veil) return;
-		if (!this.veil) {
-			this.veil = haze(this.host);
-			this.host.scene.add(this.veil);
-		}
-		(this.veil.material as THREE.ShaderMaterial).uniforms.uAlpha.value = alpha;
 		this.veil.visible = alpha > 0.001;
+		this.veil.material.uniforms.uAlpha.value = alpha;
+		this.veil.scale.x = this.host.halfWidth(HAZE.z) * 2.4;
 	}
 
 	/** The whirlwinds: `wanted` of them spinning across the sand; those too many die down. */
 	private whirl(dt: number, wanted: number) {
 		const alive = this.whirls.filter((w) => w.age < w.life).length;
 		if (alive < wanted) {
-			this.whirlShape ??= whirlwindShape();
 			const mesh = new THREE.Mesh(this.whirlShape, this.whirlPaint);
 			const z = between(-5.5, -1);
 			const half = this.host.halfWidth(z);
@@ -535,17 +480,17 @@ export class DustStorm implements Gathering {
 			const w = this.whirls[i];
 			w.age += dt;
 			const half = this.host.halfWidth(w.z);
-			w.x += (this.way * w.speed + Math.sin(this.time * 1.3 + i) * 0.8) * dt;
+			w.x += (this.way * w.speed + Math.sin(this.host.time * 1.3 + i) * 0.8) * dt;
 			const going = w.age >= w.life || this.way * w.x > half * 0.95;
 			if (going) w.life = Math.min(w.life, w.age);
-			w.grow = Math.max(0, Math.min(1, w.grow + (going ? -dt : dt)));
+			w.grow = clamp01(w.grow + (going ? -dt : dt));
 			const size = smooth(w.grow) * (1 + 0.5 * this.level);
 			w.mesh.position.set(w.x, GROUND - 0.05, w.z);
 			w.mesh.scale.set(size, size, size);
 			w.mesh.rotation.set(
 				0,
-				this.time * 7 + i,
-				-this.way * 0.15 + Math.sin(this.time * 2 + i) * 0.05
+				this.host.time * 7 + i,
+				-this.way * 0.15 + Math.sin(this.host.time * 2 + i) * 0.05
 			);
 			if (Math.random() < dt * 14 * w.grow)
 				particles.add(Kind.Dust, w.mesh.position.clone().setY(GROUND + 0.2), pick(DUST), {
@@ -560,19 +505,6 @@ export class DustStorm implements Gathering {
 				this.whirls.splice(i, 1);
 			}
 		}
-	}
-
-	/** Lets go of the gathering's own things once it's died away. */
-	private calm() {
-		this.host.mood.clear(MOOD);
-		if (this.veil) {
-			this.veil.removeFromParent();
-			this.veil.geometry.dispose();
-			(this.veil.material as THREE.Material).dispose();
-			this.veil = undefined;
-		}
-		this.whirlShape?.dispose();
-		this.whirlShape = undefined;
 	}
 
 	touched(x: number, y: number) {
@@ -594,50 +526,39 @@ export class DustStorm implements Gathering {
 			});
 	}
 
+	rehearse(host: Host) {
+		new Storm(host, this.way);
+	}
+
 	burst() {
-		this.storm?.dispose();
 		this.storm = new Storm(this.host, this.way);
 	}
 
 	update(dt: number) {
-		const storm = this.storm;
-		if (!storm) return false;
-		this.time += dt;
+		const storm = this.storm!;
 		const on = storm.update(dt);
-		const thick = storm.thick;
+		const { thick } = storm;
 		// The haze and the grey thicken from where the group left them, and clear as the dust settles.
 		const left = this.level * (1 - smooth(storm.time / STORM.rise));
 		this.host.mood.set(MOOD, { dim: Math.max(DIM.storm * thick, DIM.gather * left) });
 		this.hazy(Math.max(HAZE.storm * thick, HAZE.gather * smooth(left * 1.3)));
-		this.bend.set(1 + BEND * storm.strength);
+		this.host.props.gale.lean = 1 + BEND * storm.strength;
 		// The whirlwinds die down as the storm comes.
 		this.whirl(dt, 0);
 		if (on && storm.time < LONGEST) return true;
-		this.end();
+		storm.dispose();
+		this.storm = undefined;
 		return false;
 	}
 
-	/** Everything as it was before the storm. */
-	private end() {
-		this.storm?.dispose();
-		this.storm = undefined;
-		this.bend.restore();
-		for (const w of this.whirls) w.mesh.removeFromParent();
-		this.whirls.length = 0;
-		this.level = 0;
-		this.calm();
-	}
-
-	hits(x: number, y: number) {
-		return this.storm?.egg.hits(x, y) ?? false;
-	}
-
-	touch() {
-		this.storm?.egg.touch();
+	touch(x: number, y: number) {
+		return this.storm!.egg.touch(x, y);
 	}
 
 	dispose() {
-		this.end();
+		this.storm?.dispose();
+		free(this.veil);
+		this.whirlShape.dispose();
 		this.whirlPaint.dispose();
 	}
 }

@@ -2,11 +2,11 @@
 // frog sitting and looking at the children, with big eyes on top, a smile, pink cheeks and a dark edge so it
 // stands out on the grass; its throat sac, which puffs out as it sings; a note, ♪, that floats up from a
 // singer; and the full moon that rises over the pond. Each is baked into one shape with its colours in its
-// corners (happenings.ts: `bake`), so a whole choir is one drawing for the graphics.
+// corners (src/lib/engine/cutouts.ts: `bake`), so a whole choir is one drawing for the graphics.
 
 import * as THREE from 'three';
+import { bake, blobMesh, painter, strokeMesh } from '#lib/engine/cutouts.ts';
 import type { Pt } from '#lib/paper/art.ts';
-import { bake, blobMesh, strokeMesh } from '../happenings.ts';
 
 /** How far the parts of a frog stand in front of each other, so they never flicker. */
 const LAYER = 0.004;
@@ -17,23 +17,6 @@ const GREEN = '#72cc52';
 const DARK = '#4f9e3e';
 const EDGE_COLOUR = '#24502a';
 const BELLY = '#c6ec8e';
-
-/** Paints by colour, kept to free them once the parts are baked (bake only reads their colours). */
-function paints() {
-	const made = new Map<string, THREE.MeshBasicMaterial>();
-	const paint = (colour: string) => {
-		let material = made.get(colour);
-		if (!material) {
-			material = new THREE.MeshBasicMaterial({ color: colour });
-			made.set(colour, material);
-		}
-		return material;
-	};
-	const free = () => {
-		for (const material of made.values()) material.dispose();
-	};
-	return { paint, free };
-}
 
 /** An oval of radii `rx` and `ry` around (x, y), at depth `z`. */
 function oval(x: number, y: number, rx: number, ry: number, material: THREE.Material, z: number) {
@@ -79,7 +62,7 @@ export const HEIGHT = 0.74;
 
 /** The frog: one shape, its colours in its corners. */
 export function frogGeometry() {
-	const { paint, free } = paints();
+	const paint = painter();
 	const edge = paint(EDGE_COLOUR);
 	const green = paint(GREEN);
 	const dark = paint(DARK);
@@ -120,30 +103,26 @@ export function frogGeometry() {
 			LAYER * 5
 		)
 	);
-	const geometry = bake(parts);
-	free();
-	return geometry;
+	return bake(parts);
 }
 
 /** The throat sac, a pale bubble with a shine, one unit across its radius, around its middle. */
 export function sacGeometry() {
-	const { paint, free } = paints();
-	const geometry = bake([
+	const paint = painter();
+	return bake([
 		oval(0, 0, 1.12, 1.12, paint('#b8862a'), 0),
 		oval(0, 0, 1, 1, paint('#ffe98a'), LAYER * 2),
 		oval(-0.32, 0.3, 0.26, 0.22, paint('#ffffff'), LAYER * 4)
 	]);
-	free();
-	return geometry;
 }
 
 /** A note, ♪, about half a unit tall, white, for the colour of its pitch. */
 export function noteGeometry() {
-	const { paint, free } = paints();
+	const paint = painter();
 	const white = paint('#ffffff');
 	const head = oval(0, 0, 0.13, 0.095, white, 0);
 	head.rotation.z = 0.35;
-	const geometry = bake([
+	return bake([
 		head,
 		strokeMesh(
 			[
@@ -163,21 +142,17 @@ export function noteGeometry() {
 			white
 		)
 	]);
-	free();
-	return geometry;
 }
 
 /** The full moon, a unit across its radius, pale gold with a few soft craters. */
 export function moonGeometry() {
-	const { paint, free } = paints();
+	const paint = painter();
 	const crater = paint('#efe0ae');
-	const geometry = bake([
+	return bake([
 		oval(0, 0, 1, 1, paint('#fff7d9'), 0),
 		oval(0.32, 0.3, 0.2, 0.18, crater, LAYER),
 		oval(-0.3, -0.14, 0.25, 0.22, crater, LAYER),
 		oval(0.22, -0.42, 0.13, 0.12, crater, LAYER),
 		oval(-0.42, 0.42, 0.09, 0.08, crater, LAYER)
 	]);
-	free();
-	return geometry;
 }

@@ -1,25 +1,15 @@
 // A creature's outline as a constellation's stars: a dozen or two points on the edge of its body, where the
 // edge turns most (the tips of its ears, fins, tail and feet), so that joined by lines they still look like it.
-// Found from the outline's mask (src/lib/sea/mesh.ts), made smaller first, so it's quick.
+// Found from the outline's mask (src/lib/engine/mesh.ts), made smaller first, so it's quick.
 
 import type { Pt } from '#lib/paper/art.ts';
-import { contours, type Shape } from '#lib/sea/mesh.ts';
+import { area, contours, type Shape } from '#lib/engine/mesh.ts';
 
 /** The mask's size (drawing units) and how much smaller it's looked at. */
 const MASK = { width: 1000, height: 560, shrink: 5 };
 
 /** The fewest and the most stars an outline gets. */
-export const STARS = { least: 12, most: 24 };
-
-function area(loop: Pt[]) {
-	let sum = 0;
-	for (let i = 0; i < loop.length; i++) {
-		const [ax, ay] = loop[i];
-		const [bx, by] = loop[(i + 1) % loop.length];
-		sum += ax * by - bx * ay;
-	}
-	return sum / 2;
-}
+const STARS = { least: 12, most: 24 };
 
 /** How far a point is from the line through two others. */
 function off([px, py]: Pt, [ax, ay]: Pt, [bx, by]: Pt) {

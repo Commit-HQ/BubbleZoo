@@ -93,7 +93,6 @@ const penguin: LandSpecies = {
 	thickness: 0.65,
 	speed: 0.55,
 	zone: [0, 0],
-	rig: {},
 	motion: { way: 'walk', rate: 2.4, legs: 494, wings: [362, 638] },
 	reactions: ['dash', 'wiggle'],
 	surprise: 'slide'
@@ -189,7 +188,6 @@ const snowman: LandSpecies = {
 	thickness: 0.8,
 	speed: 0.5,
 	zone: [0, 0],
-	rig: {},
 	motion: { way: 'hop', rate: 1.1, wings: [410, 590] },
 	reactions: ['grow', 'wiggle'],
 	surprise: 'twirl'
@@ -278,14 +276,12 @@ const polarBear: LandSpecies = {
 	thickness: 0.55,
 	speed: 0.55,
 	zone: [0, 0],
-	rig: {},
 	motion: {
 		way: 'walk',
 		rate: 1.0,
 		legs: 392,
 		head: [722, 232],
-		tail: [262, 262],
-		facesRight: true
+		tail: [262, 262]
 	},
 	reactions: ['roll', 'jump'],
 	surprise: 'slide'
@@ -416,14 +412,12 @@ const reindeer: LandSpecies = {
 	thickness: 0.5,
 	speed: 0.9,
 	zone: [0, 0],
-	rig: {},
 	motion: {
 		way: 'walk',
 		rate: 1.6,
 		legs: 330,
 		head: [650, 232],
-		tail: [288, 246],
-		facesRight: true
+		tail: [288, 246]
 	},
 	reactions: ['jump', 'flip'],
 	surprise: 'soar'
@@ -536,7 +530,6 @@ const snowyOwl: LandSpecies = {
 	thickness: 0.5,
 	speed: 0.9,
 	zone: [0.35, 0.95],
-	rig: {},
 	motion: { way: 'fly', rate: 1.4, wings: [396, 604] },
 	reactions: ['spin', 'wiggle'],
 	surprise: 'loop'
@@ -642,8 +635,7 @@ const hare: LandSpecies = {
 	thickness: 0.55,
 	speed: 0.9,
 	zone: [0, 0],
-	rig: {},
-	motion: { way: 'hop', rate: 1.5, tail: [334, 360], head: [600, 262], facesRight: true },
+	motion: { way: 'hop', rate: 1.5, tail: [334, 360], head: [600, 262] },
 	reactions: ['flip', 'jump'],
 	surprise: 'bounce'
 };

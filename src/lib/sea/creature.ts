@@ -1,16 +1,22 @@
-// One creature in the sea: an inflated body with the child's drawing as its texture, its swimming done in
-// the shader (tail, tentacles, fins), and its behaviour: wandering, schooling, feeding, fleeing, reacting
-// to a touch, a new drawing's entrance, and leaving; and a ride round a whirlpool, and shining at night, when the
-// children make them together (together.ts).
+// One creature in the sea: an inflated body with the child's drawing as its texture, its swimming done in the shader
+// (tail, tentacles, fins). Its behaviour is what every creature does (src/lib/engine/inhabitant.ts), with its own
+// ways of swimming, schooling, feeding, fleeing and playing; and a ride round a whirlpool, and shining at night, when
+// the children make them together (together.ts).
 
 import * as THREE from 'three';
-import type { Shape } from './mesh.ts';
-import { nextPlay, startPlays } from '#lib/worlds/plays.ts';
-import type { Species } from './species.ts';
-import { FLOOR, SURFACE, water, waterGlsl } from './water.ts';
+import type { Food } from '#lib/engine/board.ts';
+import { bendingVertex } from '#lib/engine/glsl.ts';
+import { Inhabitant, type Origin, type Surroundings } from '#lib/engine/inhabitant.ts';
+import type { Shape } from '#lib/engine/mesh.ts';
 import { clamp, ease, wrap } from '#lib/maths.ts';
+import { jig, magic, pop, swoop, twinkle } from '#lib/media/sound.ts';
+import type { Pt } from '#lib/paper/art.ts';
+import { nextPlay } from '#lib/worlds/plays.ts';
+import type { Effects } from './fx.ts';
+import type { Species, SpeciesId } from './species.ts';
+import { FLOOR, SURFACE, water, waterGlsl } from './water.ts';
 
-const vertexShader = /* glsl */ `
+const vertexShader = bendingVertex(/* glsl */ `
 uniform float uTime;
 uniform float uBeat;
 uniform float uSwim;
@@ -20,17 +26,6 @@ uniform float uInflate;
 uniform float uPhase;
 uniform vec4 uRigA;
 uniform vec4 uRigB;
-
-varying vec2 vUv;
-varying vec3 vNormal;
-varying vec3 vWorld;
-
-vec3 rotateZ(vec3 p, vec2 centre, float angle) {
-	vec2 d = p.xy - centre;
-	float s = sin(angle);
-	float c = cos(angle);
-	return vec3(centre + vec2(c * d.x - s * d.y, s * d.x + c * d.y), p.z);
-}
 
 vec3 deform(vec3 p) {
 	p.z *= uInflate;
@@ -98,29 +93,12 @@ vec3 deform(vec3 p) {
 #endif
 	return p;
 }
-
-void main() {
-	vec3 p = position;
-	vec3 d0 = deform(p);
-	float e = 0.004;
-	vec3 dx = deform(p + vec3(e, 0.0, 0.0)) - d0;
-	vec3 dy = deform(p + vec3(0.0, e, 0.0)) - d0;
-	vec3 dz = deform(p + vec3(0.0, 0.0, e)) - d0;
-	// The normal, through the cofactor of the deformation's Jacobian, stays correct even as the body bends.
-	vec3 n = cross(dy, dz) * normal.x + cross(dz, dx) * normal.y + cross(dx, dy) * normal.z + normal * 1e-9;
-	vec4 world = modelMatrix * vec4(d0, 1.0);
-	vWorld = world.xyz;
-	vNormal = normalize(mat3(modelMatrix) * n);
-	vUv = uv;
-	gl_Position = projectionMatrix * viewMatrix * world;
-}
-`;
+`);
 
 const fragmentShader = /* glsl */ `
 ${waterGlsl}
 uniform sampler2D uMap;
 uniform float uGlow;
-uniform float uFade;
 uniform float uHue;
 
 // Turns a colour round the colour wheel by an angle: an octopus or a jellyfish going through the rainbow.
@@ -154,7 +132,7 @@ void main() {
 	float night = nightAt(vWorld);
 	lit = underwater(lit + glow * (1.0 - night), vWorld, 0.75);
 	lit += (glow + vec3(0.3, 0.95, 0.8) * rim * 0.45) * night;
-	gl_FragColor = vec4(lit, uFade);
+	gl_FragColor = vec4(lit, 1.0);
 	#include <colorspace_fragment>
 }
 `;
@@ -169,7 +147,7 @@ const defines: Record<Species['id'], string> = {
 };
 
 function rigOf(species: Species, shape: Shape): [THREE.Vector4, THREE.Vector4] {
-	const point = (name: string) => shape.toLocal(...(species.rig[name] as [number, number]));
+	const point = (name: string) => shape.toLocal(...(species.rig[name] as Pt));
 	const height = (name: string) => shape.toLocal(0, species.rig[name] as number)[1];
 	switch (species.id) {
 		case 'fish':
@@ -189,7 +167,7 @@ function rigOf(species: Species, shape: Shape): [THREE.Vector4, THREE.Vector4] {
 	}
 }
 
-export function creatureMaterial(species: Species, shape: Shape, map: THREE.Texture) {
+function creatureMaterial(species: Species, shape: Shape, map: THREE.Texture) {
 	const [rigA, rigB] = rigOf(species, shape);
 	return new THREE.ShaderMaterial({
 		vertexShader,
@@ -205,7 +183,6 @@ export function creatureMaterial(species: Species, shape: Shape, map: THREE.Text
 			uInflate: { value: 1 },
 			uPhase: { value: Math.random() * 10 },
 			uGlow: { value: 0 },
-			uFade: { value: 1 },
 			uHue: { value: 0 },
 			uRigA: { value: rigA },
 			uRigB: { value: rigB }
@@ -213,27 +190,15 @@ export function creatureMaterial(species: Species, shape: Shape, map: THREE.Text
 	});
 }
 
-/** Food that a child drops with a touch. */
-export type Food = {
-	position: THREE.Vector3;
-	velocity: THREE.Vector3;
-	age: number;
-	eaten: boolean;
-};
-
 /** What a creature needs to know about the sea around it. */
-export interface Tank {
-	time: number;
-	creatures: Creature[];
-	food: Food[];
-	/** Half the width of the visible sea at depth z. */
-	halfWidth(z: number): number;
-	eat(food: Food, creature: Creature): void;
-	bubbles(at: THREE.Vector3, count: number, spread?: number): void;
-	sparkles(at: THREE.Vector3, count: number, kind?: 'star' | 'heart'): void;
-	ink(at: THREE.Vector3): void;
-	/** A ring spreading on the water, where something breaks the surface. */
-	ring(at: THREE.Vector3): void;
+export interface Tank extends Surroundings {
+	readonly creatures: Creature[];
+	readonly food: Food[];
+	/** Bubbles, little stars and hearts, ink, and rings on the water. */
+	readonly effects: Effects;
+	eat(food: Food): void;
+	/** Plays a sound, if a grown-up left the sounds on. */
+	hear(sound: () => void): void;
 }
 
 export const DEPTH: [number, number] = [-4, 2.5];
@@ -244,26 +209,15 @@ const want = new THREE.Vector3();
 const spot = new THREE.Vector3();
 
 /**
- * What a touch set going: an everyday play (`flip`, `twirl`, `hide`, `glow`), one way or the other by its `sign`,
- * or a surprise (src/lib/worlds/plays.ts). A `loop` goes round `loops` times, `up` (or down, -1) round a circle
- * of radius `r`, from where it began, `from`, the way it faces, `ahead`; a `leap` arcs up to the surface and down
- * again; in a `rainbow` or a `disco` its colours go round the rainbow; a `dance` bobs and twirls to a tune.
+ * What it does now and then instead of its everyday play (src/lib/worlds/plays.ts), moving about as it does: a
+ * `loop` goes round and round; a `leap` arcs up to the surface and down again; in a `rainbow` or a `disco` its
+ * colours go round the rainbow; a `dance` bobs and twirls to a tune.
  */
-type Action = {
-	kind: 'flip' | 'twirl' | 'hide' | 'glow' | 'loop' | 'leap' | 'rainbow' | 'disco' | 'dance';
-	time: number;
-	length: number;
-	sign?: number;
-	from?: THREE.Vector3;
-	ahead?: number;
-	up?: number;
-	r?: number;
-	loops?: number;
-	puff?: number;
-};
+type Surprise = 'loop' | 'leap' | 'rainbow' | 'disco' | 'dance';
+type Play = 'flip' | 'twirl' | 'hide' | 'glow' | Surprise;
 
 /** Each species' surprise, now and then instead of its everyday play. */
-const SURPRISES: Record<Species['id'], Action['kind']> = {
+const SURPRISES: Record<SpeciesId, Surprise> = {
 	fish: 'loop',
 	dolphin: 'leap',
 	octopus: 'rainbow',
@@ -272,28 +226,32 @@ const SURPRISES: Record<Species['id'], Action['kind']> = {
 	turtle: 'loop'
 };
 
-let serial = 0;
+/** Dancing, and flashing to a tune: a beat every so many seconds. */
+const BEAT = 0.4;
 
-/** How fast each species turns, in radians a second at most. */
+/** How long each surprise lasts, in seconds; the turtle's loop, slowly, longer. */
+const LENGTHS: Record<Surprise, number> = {
+	loop: 2.4,
+	leap: 2.6,
+	rainbow: 3,
+	disco: BEAT * 8,
+	dance: BEAT * 8
+};
+
+/** The sound of each surprise, in time with it. */
+const SOUNDS: Record<Surprise, () => void> = {
+	loop: swoop,
+	leap: magic,
+	rainbow: twinkle,
+	disco: () => jig(BEAT),
+	dance: () => jig(BEAT)
+};
+
+/** How fast each species turns, in radians a second at most, and how often its tail or its fins beat, a second. */
 const AGILITY = { fish: 1.7, dolphin: 1.1, turtle: 0.7, seahorse: 1.0, octopus: 1, jellyfish: 1 };
+const BEATS = { fish: 2.3, dolphin: 1.1, turtle: 0.45, seahorse: 1, octopus: 1, jellyfish: 1 };
 
-export class Creature {
-	readonly id = ++serial;
-	readonly group = new THREE.Group();
-	readonly mesh: THREE.Mesh;
-	readonly material: THREE.ShaderMaterial;
-	readonly position = new THREE.Vector3();
-	readonly velocity = new THREE.Vector3();
-	readonly push = new THREE.Vector3();
-	readonly target = new THREE.Vector3();
-	readonly mouth: THREE.Vector3;
-	mode: 'enter' | 'swim' | 'leave' = 'swim';
-	dead = false;
-	age = 0;
-	/** When a child last touched it, in the sea's seconds (src/lib/worlds/room.ts). */
-	touched = -Infinity;
-	/** Seconds left until the child's name above the creature disappears. */
-	nameTime = 0;
+export class Creature extends Inhabitant<Tank, Species, Play> {
 	/**
 	 * A whirlpool's ride (together-whirlpool.ts): while `hold` is above 0, the water carries it towards `to`, the
 	 * more firmly the nearer `hold` is to 1, and a side view faces the way the water goes, `heading`. `spin` turns
@@ -302,64 +260,31 @@ export class Creature {
 	readonly ride = { to: new THREE.Vector3(), hold: 0, heading: 0, spin: 0, dizzy: 0 };
 	/** A glow from outside, 0 to 1: a jellyfish shining in the night of the glowing plankton. */
 	shine = 0;
-	/** Its touches since its last surprise, and when the next one comes (src/lib/worlds/plays.ts). */
-	private readonly plays = startPlays();
-	private yaw = 0;
+	protected readonly stage = 0.3;
+	protected readonly roam: [number, number] = [7, 16];
 	private pitch = 0;
 	private roll = 0;
 	private yawRate = 0;
-	private speed: number;
-	private cruise: number;
-	private targetTime = 0;
-	private beatRate: number;
+	private speed = this.cruise;
+	/** Seconds until a front view's next spurt, and since its last one. */
 	private pulseClock = Math.random() * 2;
 	private pulseTime = 9;
 	private fleeTime = 0;
 	private readonly flee = new THREE.Vector3();
-	private eatTime = 9;
-	private action: Action | undefined;
-	private enterFrom = new THREE.Vector3();
-	/** Its size in the sea now, which grows or shrinks to `sized` when a grown-up chooses another size. */
-	private scale: number;
-	private sized: number;
-	/** Its species' size, a little bigger or smaller than the others', before the size a grown-up chose. */
-	private readonly natural: number;
-	private readonly phase = Math.random() * 100;
+	private readonly beatRate: number;
 	/** How far its body reaches above and below its middle, and to either side, in its own units. */
 	private readonly above: number;
 	private readonly below: number;
 	private readonly halfLength: number;
 
-	constructor(
-		readonly species: Species,
-		shape: Shape,
-		readonly texture: THREE.Texture,
-		/** A sample's `seed` is the one the computer coloured it with, to colour it the same again. */
-		readonly options: { demo?: boolean; seed?: number; name?: THREE.Sprite } = {}
-	) {
-		this.material = creatureMaterial(species, shape, texture);
-		this.mesh = new THREE.Mesh(shape.geometry, this.material);
-		this.group.add(this.mesh);
+	constructor(tank: Tank, species: Species, shape: Shape, texture: THREE.Texture, options: Origin) {
+		super(tank, species, shape, texture, creatureMaterial(species, shape, texture), options);
 		this.group.rotation.order = 'YZX';
-		this.natural = species.size * (0.9 + Math.random() * 0.2);
-		this.scale = this.sized = this.natural;
-		const [mx, my] = shape.toLocal(...species.mouth);
-		this.mouth = new THREE.Vector3(mx, my, 0);
 		const [minX, minY, maxX, maxY] = shape.box;
 		this.above = maxY;
 		this.below = -minY;
 		this.halfLength = (maxX - minX) / 2;
-		this.cruise = species.speed * (0.85 + Math.random() * 0.3);
-		this.speed = this.cruise;
-		this.beatRate =
-			{ fish: 2.3, dolphin: 1.1, turtle: 0.45, seahorse: 1, octopus: 1, jellyfish: 1 }[species.id] *
-			Math.PI *
-			2;
-		if (options.name) options.name.visible = false;
-	}
-
-	get side() {
-		return this.species.view === 'side';
+		this.beatRate = BEATS[species.id] * Math.PI * 2;
 	}
 
 	/** How close another creature may come, at its size. */
@@ -367,59 +292,25 @@ export class Creature {
 		return this.scale * 0.45;
 	}
 
-	/** The size a grown-up chose for the creatures, 1 as drawn: at once, or growing or shrinking to it. */
-	resize(size: number, now = false) {
-		this.sized = this.natural * size;
-		if (now) this.scale = this.sized;
-	}
-
-	/** Which way it faces: its turn about the upright, 0 as drawn. */
-	get heading() {
-		return this.yaw;
-	}
-
-	/** Puts it at a spot in the sea, facing the way given, or left or right at random. */
-	place(position: THREE.Vector3, heading = Math.random() < 0.5 ? 0 : Math.PI) {
-		this.position.copy(position);
-		this.yaw = heading;
-		this.targetTime = 0;
-		this.sync();
-	}
-
-	/** A new drawing: it flies out of the camera porthole, inflates mid-screen and swims off into the sea. */
-	enter(from: THREE.Vector3) {
-		this.mode = 'enter';
-		this.age = 0;
-		this.enterFrom.copy(from);
-		this.position.copy(from);
-		this.yaw = 0;
-		this.material.uniforms.uInflate.value = 0;
-		this.nameTime = 6;
-	}
-
-	/** Swims off the nearest side of the screen; a child's creature says goodbye first, with its name showing. */
-	leave(goodbye = false) {
-		if (this.mode === 'leave') return;
-		this.mode = 'leave';
-		this.targetTime = 0;
-		if (goodbye) this.nameTime = 5;
+	/** A finger's touch: it plays. Its surprise has a sound of its own; an everyday play, a bubble's pop. */
+	react(at: THREE.Vector3) {
+		const surprise = this.play(at);
+		this.world.hear(surprise ? SOUNDS[surprise] : pop);
 	}
 
 	/**
-	 * A finger's touch: its everyday play, a little different each time, or now and then its surprise. Says which
-	 * surprise it is, if it is one, so the sea can play its sound.
+	 * Its everyday play, a little different each time, or now and then its surprise: it says which, if it is one.
 	 */
-	react(at: THREE.Vector3, tank: Tank): Action['kind'] | undefined {
-		if (this.mode !== 'swim') return undefined;
-		this.touched = tank.time;
+	private play(at: THREE.Vector3): Surprise | undefined {
+		this.touched = this.world.time;
 		if (this.action) return undefined;
 		this.nameTime = 4;
 		// Riding a whirlpool, it shows its name and blows a few bubbles; its plays, and its surprise, wait.
 		if (this.ride.hold > 0) {
-			tank.bubbles(this.position, 6, 0.3);
+			this.world.effects.bubbles(this.position, 6, 0.3);
 			return undefined;
 		}
-		if (nextPlay(this.plays, 1) === 'surprise') return this.surprise(tank);
+		if (nextPlay(this.plays, 1) === 'surprise') return this.surprise();
 		const sign = Math.random() < 0.5 ? -1 : 1;
 		const away = tmp.copy(this.position).sub(at).setZ(0);
 		if (away.lengthSq() < 1e-4) away.set(Math.random() - 0.5, 0.3, 0);
@@ -431,32 +322,32 @@ export class Creature {
 					.setY(away.y * 0.4)
 					.normalize();
 				this.fleeTime = 0.9 + Math.random() * 0.5;
-				tank.bubbles(this.position, 8, 0.3);
+				this.world.effects.bubbles(this.position, 8, 0.3);
 				break;
 			case 'dolphin':
 				// Forwards or backwards.
-				this.action = { kind: 'flip', time: 0, length: 1.6, sign };
-				tank.bubbles(this.position, 12, 0.6);
+				this.begin('flip', 1.6, 1, sign);
+				this.world.effects.bubbles(this.position, 12, 0.6);
 				break;
 			case 'octopus':
-				tank.ink(this.position.clone());
+				this.world.effects.ink(this.position.clone());
 				this.velocity.addScaledVector(away, 2.2 + Math.random() * 0.8).y += 0.6;
 				this.pulseTime = 0;
 				this.pulseClock = 2.5;
 				break;
 			case 'jellyfish':
-				this.action = { kind: 'glow', time: 0, length: 2.4 };
+				this.begin('glow', 2.4);
 				this.velocity.y += 0.9 + Math.random() * 0.4;
 				this.pulseTime = 0;
-				tank.sparkles(this.position, 14);
+				this.world.effects.sparkles(this.position, 14);
 				break;
 			case 'seahorse':
-				this.action = { kind: 'twirl', time: 0, length: 1.3, sign };
-				tank.sparkles(this.position, 6, 'heart');
+				this.begin('twirl', 1.3, 1, sign);
+				this.world.effects.sparkles(this.position, 6, 'heart');
 				break;
 			case 'turtle':
-				this.action = { kind: 'hide', time: 0, length: 2.2 };
-				tank.bubbles(this.position, 10, 0.5);
+				this.begin('hide', 2.2);
+				this.world.effects.bubbles(this.position, 10, 0.5);
 				break;
 		}
 		return undefined;
@@ -467,18 +358,10 @@ export class Creature {
 	 * the dolphin leaps up to the surface, somersaults there with a splash, and dives; the octopus goes through
 	 * the rainbow, and the jellyfish flashes through it to a tune; the seahorse dances.
 	 */
-	private surprise(tank: Tank) {
+	private surprise() {
 		const kind = SURPRISES[this.species.id];
-		const turtle = this.species.id === 'turtle';
-		const action: Action = {
-			kind,
-			time: 0,
-			length: { loop: turtle ? 3.6 : 2.4, leap: 2.6, rainbow: 3.0, disco: 3.2, dance: 3.2 }[
-				kind as 'loop'
-			],
-			from: this.position.clone(),
-			ahead: Math.cos(this.yaw) >= 0 ? 1 : -1
-		};
+		const action = this.begin(kind, this.species.id === 'turtle' ? 3.6 : LENGTHS[kind]);
+		action.ahead = this.nose();
 		if (kind === 'loop') {
 			// Up, or down where there's no room above, and smaller where there's no room either way.
 			const reach = this.scale * Math.max(this.above, this.below, this.halfLength);
@@ -487,29 +370,22 @@ export class Creature {
 			const r = 0.6 + this.scale * 0.4;
 			action.up = 2 * r <= above ? 1 : 2 * r <= below ? -1 : above >= below ? 1 : -1;
 			action.r = Math.max(0.5, Math.min(r, Math.max(above, below) / 2));
-			action.loops = turtle ? 1 : 2;
 		}
-		this.action = action;
 		this.pitch = 0;
 		this.fleeTime = 0;
-		tank.bubbles(this.position, 14, 0.6);
-		if (kind === 'rainbow' || kind === 'disco') tank.sparkles(this.position, 16);
+		this.world.effects.bubbles(this.position, 14, 0.6);
+		if (kind === 'rainbow' || kind === 'disco') this.world.effects.sparkles(this.position, 16);
 		return kind;
 	}
 
 	/** A surprise that moves the creature itself, frame by frame: true while it does, so its swimming waits. */
-	private perform(dt: number, tank: Tank) {
-		const action = this.action;
-		const from = action?.from;
-		if (!action || !from) return false;
-		const t = action.time;
+	private perform(dt: number) {
+		const { action } = this;
+		if (!action || !(action.kind in LENGTHS)) return false;
+		const { from, ahead, time: t } = action;
 		const k = Math.min(1, t / action.length);
-		const ahead = action.ahead ?? 1;
-		// Side on, the way it goes.
-		if (this.side) {
-			this.yaw += clamp(wrap((ahead > 0 ? 0 : Math.PI) - this.yaw), -dt * 6, dt * 6);
-			this.yawRate = 0;
-		}
+		this.turnTo(dt, ahead, 6);
+		this.yawRate = 0;
 		this.velocity.set(0, 0, 0);
 		this.speed = this.cruise * 2;
 		const now = (moment: number) => t >= moment && t - dt < moment;
@@ -517,27 +393,19 @@ export class Creature {
 			case 'loop': {
 				const end = action.length * 0.85;
 				if (t >= end) {
-					if (now(end)) tank.sparkles(this.position, 10);
+					if (now(end)) this.world.effects.sparkles(this.position, 10);
 					this.looped = 0;
 					this.speed = this.cruise;
 					return false;
 				}
-				const turn = ease(t / end) * Math.PI * 2 * (action.loops ?? 1);
-				const r = action.r ?? 1;
-				const up = action.up ?? 1;
-				this.position.set(
-					from.x + ahead * r * Math.sin(turn),
-					from.y + up * r * (1 - Math.cos(turn)),
-					from.z
-				);
-				this.looped = up * turn;
-				if (Math.random() < dt * 16) tank.bubbles(this.position, 1, 0.2);
+				this.loopTheLoop(action, ease(t / end) * (this.species.id === 'turtle' ? 1 : 2));
+				if (Math.random() < dt * 16) this.world.effects.bubbles(this.position, 1, 0.2);
 				return true;
 			}
 			case 'leap': {
 				const reach = this.scale * Math.max(this.above, this.halfLength * 0.6);
 				const top = SURFACE - 0.35 - reach;
-				const half = tank.halfWidth(from.z) - this.scale * 0.6;
+				const half = this.world.halfWidth(from.z) - this.scale * 0.6;
 				const to = clamp(from.x + ahead * 6, -half, half);
 				const rise = Math.max(0, top - from.y);
 				this.position.set(
@@ -551,28 +419,29 @@ export class Creature {
 				this.looped = k < 0.38 ? 0 : k < 0.62 ? ease((k - 0.38) / 0.24) * Math.PI * 2 : 0;
 				if (now(action.length * 0.5)) {
 					const splash = tmp.set(this.position.x, SURFACE - 0.15, from.z);
-					tank.ring(splash);
-					tank.bubbles(splash, 24, 1.2);
-					tank.sparkles(splash, 10);
+					this.world.effects.ring(splash);
+					this.world.effects.bubbles(splash, 24, 1.2);
+					this.world.effects.sparkles(splash, 10);
 				}
-				if (Math.random() < dt * 12) tank.bubbles(this.position, 1, 0.2);
+				if (Math.random() < dt * 12) this.world.effects.bubbles(this.position, 1, 0.2);
 				return true;
 			}
 			case 'rainbow':
 				// It stays where it is, its arms fluttering, as its colours go round.
 				this.position.copy(from);
-				if (now(0.2) || now(1.6)) tank.sparkles(this.position, 10);
+				if (now(0.2) || now(1.6)) this.world.effects.sparkles(this.position, 10);
 				return true;
 			case 'disco':
 				this.position.copy(from).setY(from.y + ease(k) * 0.6);
-				if (Math.floor(t / 0.4) !== Math.floor((t - dt) / 0.4)) tank.sparkles(this.position, 4);
+				if (Math.floor(t / BEAT) !== Math.floor((t - dt) / BEAT))
+					this.world.effects.sparkles(this.position, 4);
 				return true;
 			case 'dance': {
-				const beat = Math.sin((t / 0.4) * Math.PI);
+				const beat = Math.sin((t / BEAT) * Math.PI);
 				this.position.copy(from);
 				this.position.x += beat * 0.2;
 				this.position.y += Math.abs(beat) * 0.45;
-				if (now(action.length - 0.4)) tank.sparkles(this.position, 8, 'heart');
+				if (now(action.length - 0.4)) this.world.effects.sparkles(this.position, 8, 'heart');
 				return true;
 			}
 			default:
@@ -580,115 +449,32 @@ export class Creature {
 		}
 	}
 
-	private looped = 0;
-
-	/** The current from a dragging finger. */
-	nudge(force: THREE.Vector3, scale = 1) {
-		this.push.addScaledVector(force, scale);
+	protected grown() {
+		this.world.effects.sparkles(this.position, 26);
+		this.world.effects.bubbles(this.position, 20, 1.2);
 	}
 
-	/** Where the mouth is in the world (for eating). */
-	mouthWorld(out: THREE.Vector3) {
-		return this.group.localToWorld(out.copy(this.mouth));
+	protected override arrive(dt: number) {
+		super.arrive(dt);
+		this.pitch = Math.sin(this.age * 3) * 0.05;
 	}
 
-	update(dt: number, tank: Tank) {
-		this.age += dt;
-		this.scale += (this.sized - this.scale) * Math.min(1, dt * 3);
-		this.nameTime = Math.max(0, this.nameTime - dt);
-		this.push.multiplyScalar(Math.exp(-dt * 1.8));
-		this.eatTime += dt;
+	protected live(dt: number) {
 		this.pulseTime += dt;
-		if (this.action) {
-			this.action.time += dt;
-			if (this.action.time >= this.action.length) this.action = undefined;
+		if (!this.perform(dt)) {
+			if (this.side) this.steerSide(dt);
+			else this.steerFront(dt);
 		}
-		if (this.mode === 'enter') this.updateEnter(dt, tank);
-		else {
-			if (this.perform(dt, tank)) {
-				// Played out.
-			} else if (this.side) this.steerSide(dt, tank);
-			else this.steerFront(dt, tank);
-			if (this.ride.hold > 0) this.carried(dt);
-			this.keepInWater();
-		}
-		this.animate(dt, tank);
-		this.sync();
-	}
-
-	private updateEnter(dt: number, tank: Tank) {
-		const t = this.age;
-		const u = this.material.uniforms;
-		const stage = tmp.set(0, 0.3, 5.2);
-		if (t < 0.7) {
-			const k = ease(t / 0.7);
-			this.position.lerpVectors(this.enterFrom, stage, k);
-			this.position.y += Math.sin(k * Math.PI) * 0.8;
-		} else {
-			this.position.copy(stage);
-		}
-		const grow = clamp(t / 0.7, 0, 1);
-		let scale = 0.25 + 1.55 * ease(grow);
-		if (t > 0.7) {
-			const k = clamp((t - 0.7) / 0.8, 0, 1);
-			u.uInflate.value = 1 - Math.cos(k * Math.PI * 2.5) * Math.exp(-k * 4) * (1 - k);
-			if (k > 0.98) u.uInflate.value = 1;
-		}
-		if (t > 0.7 && t - dt <= 0.7) {
-			tank.sparkles(this.position, 26);
-			tank.bubbles(this.position, 20, 1.2);
-		}
-		this.yaw = 0;
-		this.pitch = Math.sin(t * 3) * 0.05;
-		if (t > 2.6) {
-			const k = ease(clamp((t - 2.6) / 1.1, 0, 1));
-			scale = 1.8 - 0.8 * k;
-			if (!this.target.lengthSq() || t - dt <= 2.6) this.pickTarget(tank, true);
-			this.position.lerpVectors(stage, this.target, k);
-			if (k >= 1) {
-				this.mode = 'swim';
-				this.targetTime = 0;
-				this.yaw = 0;
-				this.speed = this.cruise;
-			}
-		}
-		this.group.scale.setScalar(this.scale * scale);
-	}
-
-	/**
-	 * Where it swims next: of a few places it might go, the one with the fewest creatures near it on the screen, so
-	 * a full sea spreads across the screen instead of heaping up in the middle. A side view swims across the sea,
-	 * mostly to the other side; on its way out, off the nearest side.
-	 */
-	private pickTarget(tank: Tank, first = false) {
-		if (this.mode === 'leave') {
-			const sideX = this.position.x >= 0 ? 1 : -1;
-			this.target.set(
-				sideX * (tank.halfWidth(this.position.z) + this.scale * 2 + 2),
-				this.position.y,
-				this.position.z
-			);
-			this.targetTime = 99;
-			return;
-		}
-		let least = Infinity;
-		for (let i = 0; i < (first ? 8 : 4); i++) {
-			const place = this.somewhere(tank, first);
-			const crowd = this.crowdAt(tank, place);
-			if (crowd < least) {
-				least = crowd;
-				this.target.copy(place);
-			}
-		}
-		this.targetTime = 7 + Math.random() * 9;
+		if (this.ride.hold > 0) this.carried(dt);
+		this.keepInWater();
 	}
 
 	/** A place it might swim to, at the heights its species likes. */
-	private somewhere(tank: Tank, first: boolean) {
+	protected somewhere(first: boolean) {
 		const z = first
 			? -1 - Math.random() * 3
 			: clamp(this.position.z + (Math.random() - 0.5) * 3.5, DEPTH[0], DEPTH[1]);
-		const half = tank.halfWidth(z) - this.scale * 0.6;
+		const half = this.world.halfWidth(z) - this.scale * 0.6;
 		const [low, high] = this.species.zone;
 		const y0 = FLOOR + 0.7 + this.scale * 0.35;
 		const y1 = SURFACE - 1.0 - this.scale * 0.35;
@@ -702,28 +488,28 @@ export class Creature {
 		return spot.set(x, y, z);
 	}
 
-	/** How crowded a place looks: the creatures near it on the screen, where they are and where they're going. */
-	private crowdAt(tank: Tank, place: THREE.Vector3) {
-		const across = place.x / tank.halfWidth(place.z);
+	protected crowdAt(place: THREE.Vector3) {
+		const across = place.x / this.world.halfWidth(place.z);
 		const near = (other: THREE.Vector3) => {
-			const dx = (other.x / tank.halfWidth(other.z) - across) / 0.3;
+			const dx = (other.x / this.world.halfWidth(other.z) - across) / 0.3;
 			const dy = (other.y - place.y) / 1.4;
 			return Math.exp(-(dx * dx + dy * dy));
 		};
 		let crowd = 0;
-		for (const other of tank.creatures) {
-			if (other === this || other.mode !== 'swim') continue;
+		for (const other of this.world.creatures) {
+			if (other === this || other.mode !== 'live') continue;
 			crowd += near(other.position) + near(other.target);
 		}
 		return crowd;
 	}
 
-	/** The nearest food the creature can reach, if there is any. */
-	private nearestFood(tank: Tank, range: number) {
+	/** The nearest food the creature can reach, if there is any; on its way home it eats no more. */
+	private nearestFood(range: number) {
+		if (this.mode !== 'live') return undefined;
 		let best: Food | undefined;
 		let bestDistance = range;
 		const mouth = this.mouthWorld(tmp2);
-		for (const food of tank.food) {
+		for (const food of this.world.food) {
 			if (food.eaten) continue;
 			const distance = food.position.distanceTo(mouth);
 			if (distance < bestDistance) {
@@ -734,12 +520,12 @@ export class Creature {
 		return best;
 	}
 
-	private tryEat(tank: Tank, food: Food | undefined) {
-		if (!food || food.eaten) return;
+	private tryEat(food: Food | undefined) {
+		if (!food) return;
 		if (food.position.distanceTo(this.mouthWorld(tmp2)) < 0.22 + this.scale * 0.12) {
-			tank.eat(food, this);
+			this.world.eat(food);
 			this.eatTime = 0;
-			if (Math.random() < 0.35) tank.sparkles(this.position, 2, 'heart');
+			if (Math.random() < 0.35) this.world.effects.sparkles(this.position, 2, 'heart');
 		}
 	}
 
@@ -756,7 +542,7 @@ export class Creature {
 		// go it finds a new place to swim to.
 		this.target.set(Math.cos(heading), 0, -Math.sin(heading)).multiplyScalar(2).add(to);
 		this.targetTime = 1;
-		if (this.action?.from) this.action = undefined;
+		if (this.action && this.action.kind in LENGTHS) this.action = undefined;
 	}
 
 	/**
@@ -779,8 +565,8 @@ export class Creature {
 		}
 	}
 
-	private bounds(tank: Tank, out: THREE.Vector3) {
-		const half = tank.halfWidth(this.position.z) - this.scale * 0.4;
+	private bounds(out: THREE.Vector3) {
+		const half = this.world.halfWidth(this.position.z) - this.scale * 0.4;
 		const y0 = FLOOR + 0.5 + this.scale * 0.3;
 		const y1 = SURFACE - 0.8 - this.scale * 0.3;
 		if (this.mode !== 'leave') {
@@ -793,8 +579,8 @@ export class Creature {
 		if (this.position.z > DEPTH[1]) out.z -= (this.position.z - DEPTH[1]) * 2;
 	}
 
-	private separate(tank: Tank, out: THREE.Vector3) {
-		for (const other of tank.creatures) {
+	private separate(out: THREE.Vector3) {
+		for (const other of this.world.creatures) {
 			if (other === this || other.mode === 'enter') continue;
 			const d = tmp.copy(this.position).sub(other.position);
 			const distance = d.length();
@@ -804,12 +590,12 @@ export class Creature {
 		}
 	}
 
-	private school(tank: Tank, out: THREE.Vector3) {
+	private school(out: THREE.Vector3) {
 		let count = 0;
 		const centre = tmp.set(0, 0, 0);
 		const heading = tmp2.set(0, 0, 0);
-		for (const other of tank.creatures) {
-			if (other === this || other.species !== this.species || other.mode !== 'swim') continue;
+		for (const other of this.world.creatures) {
+			if (other === this || other.species !== this.species || other.mode !== 'live') continue;
 			if (other.position.distanceTo(this.position) > 3) continue;
 			centre.add(other.position);
 			heading.add(other.velocity);
@@ -823,10 +609,10 @@ export class Creature {
 	}
 
 	/** A side view: swims head first, turns at a limited rate and stays mostly in profile. */
-	private steerSide(dt: number, tank: Tank) {
+	private steerSide(dt: number) {
 		this.targetTime -= dt;
-		if (this.targetTime <= 0 || this.position.distanceTo(this.target) < 1) this.pickTarget(tank);
-		const food = this.mode === 'swim' ? this.nearestFood(tank, 5.5) : undefined;
+		if (this.targetTime <= 0 || this.position.distanceTo(this.target) < 1) this.pickTarget();
+		const food = this.nearestFood(5.5);
 		let speed = this.cruise * (1 + 0.15 * Math.sin(this.age * 0.4 + this.phase));
 		if (food) {
 			want.copy(food.position).sub(this.mouthWorld(tmp2)).normalize();
@@ -834,9 +620,9 @@ export class Creature {
 		} else {
 			want.copy(this.target).sub(this.position).normalize();
 		}
-		if (this.species.id === 'fish' && !food) this.school(tank, want);
-		this.separate(tank, want);
-		this.bounds(tank, want);
+		if (this.species.id === 'fish' && !food) this.school(want);
+		this.separate(want);
+		this.bounds(want);
 		if (this.fleeTime > 0) {
 			this.fleeTime -= dt;
 			want.addScaledVector(this.flee, 3);
@@ -873,26 +659,21 @@ export class Creature {
 			.set(Math.cos(this.yaw) * cp, Math.sin(this.pitch), -Math.sin(this.yaw) * cp)
 			.multiplyScalar(this.speed);
 		this.position.addScaledVector(this.velocity, dt).addScaledVector(this.push, dt);
-		this.tryEat(tank, food);
-		if (
-			this.mode === 'leave' &&
-			Math.abs(this.position.x) > tank.halfWidth(this.position.z) + this.scale + 1.5
-		)
-			this.dead = true;
+		this.tryEat(food);
 	}
 
 	/** A front view (octopus, jellyfish): swims in spurts, and between them drifts and slowly sinks. */
-	private steerFront(dt: number, tank: Tank) {
+	private steerFront(dt: number) {
 		this.targetTime -= dt;
-		if (this.targetTime <= 0 || this.position.distanceTo(this.target) < 0.8) this.pickTarget(tank);
+		if (this.targetTime <= 0 || this.position.distanceTo(this.target) < 0.8) this.pickTarget();
 		const jelly = this.species.id === 'jellyfish';
-		const food = this.mode === 'swim' ? this.nearestFood(tank, 4.5) : undefined;
+		const food = this.nearestFood(4.5);
 		const goal = food
 			? tmp.copy(food.position).sub(this.mouthWorld(tmp2))
 			: tmp.copy(this.target).sub(this.position);
 		want.copy(goal).normalize();
-		this.separate(tank, want);
-		this.bounds(tank, want);
+		this.separate(want);
+		this.bounds(want);
 		this.pulseClock -= dt * (food ? 1.6 : 1);
 		if (this.pulseClock <= 0) {
 			this.pulseTime = 0;
@@ -905,18 +686,13 @@ export class Creature {
 		this.velocity.y -= (jelly ? 0.09 : 0.13) * dt;
 		if (this.mode === 'leave') this.velocity.x += Math.sign(this.position.x || 1) * dt * 0.8;
 		this.position.addScaledVector(this.velocity, dt).addScaledVector(this.push, dt);
-		this.tryEat(tank, food);
+		this.tryEat(food);
 		const lean = clamp(-this.velocity.x * 0.4, -0.5, 0.5);
 		this.roll += (lean - this.roll) * Math.min(1, dt * 2);
 		this.yaw = Math.sin(this.age * 0.45 + this.phase) * 0.35;
-		if (
-			this.mode === 'leave' &&
-			Math.abs(this.position.x) > tank.halfWidth(this.position.z) + this.scale + 1.5
-		)
-			this.dead = true;
 	}
 
-	private animate(dt: number, tank: Tank) {
+	protected animate(dt: number) {
 		const u = this.material.uniforms;
 		const swim = this.mode === 'enter' ? 0.6 : clamp(this.speed / this.cruise, 0, 2.5);
 		const fast = this.fleeTime > 0 ? 2.2 : 1;
@@ -931,8 +707,8 @@ export class Creature {
 		let extraPitch = 0;
 		let extraYaw = 0;
 		if (this.action) {
-			const { kind, time, sign = 1 } = this.action;
-			const k = time / this.action.length;
+			const { kind, time, length, sign } = this.action;
+			const k = time / length;
 			if (kind === 'flip') extraPitch = ease(k) * Math.PI * 2 * sign;
 			if (kind === 'twirl') extraYaw = ease(k) * Math.PI * 2 * sign;
 			if (kind === 'glow') glow = Math.sin(Math.min(1, k * 4) * Math.PI * 0.5) * (1 - k);
@@ -947,56 +723,28 @@ export class Creature {
 			// Three times round the rainbow, flashing on every beat.
 			if (kind === 'disco') {
 				hue = k * Math.PI * 6;
-				glow = 0.3 + 0.7 * Math.abs(Math.sin((time / 0.4) * Math.PI));
+				glow = 0.3 + 0.7 * Math.abs(Math.sin((time / BEAT) * Math.PI));
 			}
 			// Twice round on the spot, in the second half of its dance.
 			if (kind === 'dance' && k > 0.5) extraYaw = ease((k - 0.5) * 2) * Math.PI * 4;
 		}
 		u.uHue.value = hue;
 		if (this.species.id === 'jellyfish')
-			glow = Math.max(glow, 0.12 + 0.08 * Math.sin(tank.time * 1.3 + this.phase));
+			glow = Math.max(glow, 0.12 + 0.08 * Math.sin(this.world.time * 1.3 + this.phase));
 		u.uGlow.value = Math.max(glow, this.shine);
 		// Round on the spot in the whirlpool, and dizzy after it.
 		const { spin, dizzy } = this.ride;
 		extraYaw += spin + Math.sin(this.age * 4.3 + this.phase) * 0.3 * dizzy;
 		const wobble = Math.sin(this.age * 6.5 + this.phase) * 0.35 * dizzy;
 		if (this.species.id === 'turtle') u.uRigB.value.z = hide;
-		if (this.mode !== 'enter') {
-			const chomp = this.eatTime < 0.35 ? Math.sin((this.eatTime / 0.35) * Math.PI) * 0.12 : 0;
-			this.group.scale.setScalar(this.scale * (1 + chomp));
-		}
+		this.swell();
 		this.group.rotation.set(this.roll + wobble, this.yaw + extraYaw, this.pitch + extraPitch);
-		if (this.fleeTime > 0 && Math.random() < dt * 10) tank.bubbles(this.mouthWorld(tmp2), 1, 0.1);
+		if (this.fleeTime > 0 && Math.random() < dt * 10)
+			this.world.effects.bubbles(this.mouthWorld(tmp2), 1, 0.1);
 	}
 
-	private sync() {
-		this.group.position.copy(this.position);
-		if (this.species.id === 'seahorse')
-			this.group.position.y += Math.sin(this.age * 1.4 + this.phase) * 0.08;
-		this.group.updateMatrixWorld();
-		const name = this.options.name;
-		if (name) {
-			name.visible = this.nameTime > 0;
-			if (name.visible) {
-				// As it enters, the body is big in the middle of the screen, so the name goes below; otherwise above.
-				const above = this.group.scale.x * 0.55 + 0.35;
-				name.position
-					.copy(this.position)
-					.add(tmp.set(0, this.mode === 'enter' ? -above * 0.9 : above, 0.4));
-				(name.material as THREE.SpriteMaterial).opacity = Math.min(1, this.nameTime * 2);
-			}
-		}
-	}
-
-	dispose() {
-		this.material.dispose();
-		this.texture.dispose();
-		const name = this.options.name;
-		if (name) {
-			name.removeFromParent();
-			(name.material as THREE.SpriteMaterial).map?.dispose();
-			name.material.dispose();
-		}
-		this.group.removeFromParent();
+	protected override sync() {
+		// A seahorse bobs a little.
+		super.sync(this.species.id === 'seahorse' ? Math.sin(this.age * 1.4 + this.phase) * 0.08 : 0);
 	}
 }

@@ -7,10 +7,13 @@
 // catches a meteor with a finger bursts it into sparkles. Then space is as it was, and the stardust is the treat.
 
 import * as THREE from 'three';
+import { free } from '#lib/engine/cutouts.ts';
+import { Lights } from '#lib/engine/lights.ts';
+import { onScreen } from '#lib/engine/view.ts';
+import { between, clamp, pick, ramp, rise, smooth } from '#lib/maths.ts';
 import type { Gathering } from '#lib/worlds/together.ts';
-import { between, glow, onScreen, ramp, smooth, type Host } from '../happenings.ts';
+import { glow, type Host } from '../happenings.ts';
 import { Kind } from '../particles.ts';
-import { Lights, toEdge, view } from './space-light.ts';
 import { rush, sparkle, stardust, streakBy } from './space-sounds.ts';
 
 const random = Math.random;
@@ -95,7 +98,7 @@ const DUST = {
 	food: 1,
 	/** The creatures' heights, which the stardust keeps to. */
 	band: 3.2,
-	colours: ['#ffe066', '#fff3a0', '#ffd166']
+	colours: ['#fff3a0', '#ffd166', '#ffe066']
 } as const;
 
 /** How near a finger has to be to a meteor's head to catch it, in pixels. */
@@ -121,9 +124,17 @@ type Meteor = {
 	drop: number;
 };
 
-type Parts = { root: THREE.Group; streaks: Lights; heads: Lights; edge: THREE.Sprite[] };
+/** How far from (x, y), along (dx, dy), the edge of a box ±w by ±h is, going out of it. */
+function toEdge(x: number, y: number, dx: number, dy: number, w: number, h: number) {
+	const across = dx > 1e-6 ? (w - x) / dx : dx < -1e-6 ? (-w - x) / dx : Infinity;
+	const up = dy > 1e-6 ? (h - y) / dy : dy < -1e-6 ? (-h - y) / dy : Infinity;
+	return Math.max(0, Math.min(across, up));
+}
 
 export class MeteorStorm implements Gathering {
+	private readonly streaks = new Lights(160, 'streak');
+	private readonly heads = new Lights(160, 'glow');
+	private readonly glows = EDGE.colours.map((colour) => glow(colour, EDGE.size, 0));
 	private readonly meteors: Meteor[] = [];
 	/** The way the meteors fly, in the world: the way the children drag, as it was found. */
 	private readonly way = new THREE.Vector2(random() < 0.5 ? -1 : 1, -0.45).normalize();
@@ -131,29 +142,30 @@ export class MeteorStorm implements Gathering {
 	private readonly pull = new THREE.Vector2();
 	/** Each finger's last counted point, as far as the counted points tell them apart. */
 	private readonly trail: { x: number; y: number; time: number }[] = [];
-	private parts: Parts | undefined;
-	private time = 0;
-	/** Seconds since the storm began, or none while it isn't on. */
-	private storm: number | undefined;
-	/** Where the edge glow is and how bright, as it shows now. */
+	/** Seconds since the storm began. */
+	private storm = 0;
+	/** How bright the glow at the edge is now. */
 	private edge = 0;
-	private edgeSize: number = EDGE.size;
 	private next = 0;
-	private dusted = 0;
 	private heard = -Infinity;
 	private tinkled = -Infinity;
-	/** The planets as they were before the storm wobbled them. */
-	private planets: { object: THREE.Object3D; x: number; rx: number; rz: number }[] = [];
+	/** The planets as they are, to wobble from there and back. */
+	private readonly planets: { object: THREE.Object3D; x: number; rx: number; rz: number }[];
 
-	constructor(private readonly host: Host) {}
+	constructor(private readonly host: Host) {
+		this.planets = host.props.floating.map(({ object }) => ({
+			object,
+			x: object.position.x,
+			rx: object.rotation.x,
+			rz: object.rotation.z
+		}));
+		for (const sprite of this.glows) sprite.visible = false;
+		host.scene.add(...this.glows, this.streaks.mesh, this.heads.mesh);
+	}
 
 	gather(dt: number, level: number) {
-		this.time += dt;
 		this.follow(dt);
-		if (level <= 0 && !this.meteors.length && this.edge <= 0) {
-			this.rest();
-			return;
-		}
+		if (level <= 0 && !this.meteors.length && this.edge <= 0) return;
 		this.next -= dt * GATHER.rate * level ** GATHER.curve;
 		while (this.next < 0) {
 			this.next += between(0.5, 1.5);
@@ -161,8 +173,7 @@ export class MeteorStorm implements Gathering {
 		}
 		this.move(dt);
 		this.edge = level > 0 ? EDGE.opacity * level ** 0.8 : Math.max(0, this.edge - dt);
-		this.edgeSize = EDGE.size + EDGE.grow * level;
-		this.draw();
+		this.draw(EDGE.size + EDGE.grow * level);
 	}
 
 	/** A child's drag, now and then: a step to find the way from, and a few sparkles at their finger. */
@@ -171,7 +182,7 @@ export class MeteorStorm implements Gathering {
 		let distance: number = TRACK.reach;
 		for (const point of this.trail) {
 			const d = Math.hypot(x - point.x, y - point.y);
-			if (this.time - point.time < TRACK.memory && d > 1 && d < distance) {
+			if (this.host.time - point.time < TRACK.memory && d > 1 && d < distance) {
 				distance = d;
 				last = point;
 			}
@@ -179,12 +190,12 @@ export class MeteorStorm implements Gathering {
 		if (last) {
 			this.pull.x += (x - last.x) / distance;
 			this.pull.y += (y - last.y) / distance;
-			Object.assign(last, { x, y, time: this.time });
-		} else this.trail.push({ x, y, time: this.time });
+			Object.assign(last, { x, y, time: this.host.time });
+		} else this.trail.push({ x, y, time: this.host.time });
 		for (let i = this.trail.length - 1; i >= 0; i--)
-			if (this.time - this.trail[i].time > TRACK.memory) this.trail.splice(i, 1);
+			if (this.host.time - this.trail[i].time > TRACK.memory) this.trail.splice(i, 1);
 		if (this.trail.length > 16) this.trail.shift();
-		const colour = STORM.colours[Math.floor(random() * STORM.colours.length)];
+		const colour = pick(STORM.colours);
 		this.host.particles.burst(Kind.Sparkle, this.host.worldAt(x, y, -3), ['#ffffff', colour], 3, {
 			size: 0.3,
 			speed: 0.9,
@@ -195,7 +206,7 @@ export class MeteorStorm implements Gathering {
 	/** Turns the way towards the way the fingers went lately, and forgets steps long ago. */
 	private follow(dt: number) {
 		this.pull.multiplyScalar(Math.exp(-dt / TRACK.forget));
-		if (this.storm !== undefined || this.pull.length() < TRACK.sure) return;
+		if (this.pull.length() < TRACK.sure) return;
 		// The screen's y goes down, the world's up.
 		const target = new THREE.Vector2(this.pull.x, -this.pull.y).normalize();
 		const turned = this.way.clone().lerp(target, 1 - Math.exp(-dt * TRACK.turn));
@@ -205,39 +216,30 @@ export class MeteorStorm implements Gathering {
 	burst() {
 		this.storm = 0;
 		this.next = 0;
-		this.dusted = 0;
-		this.planets = this.host.props.floating.map(({ object }) => ({
-			object,
-			x: object.position.x,
-			rx: object.rotation.x,
-			rz: object.rotation.z
-		}));
-		this.host.hear(() => rush(STORM.length - 2));
-		this.made();
+		const { host } = this;
+		host.hear(() => rush(STORM.length - 2));
+		for (let i = 0; i < DUST.count; i++)
+			host.later(DUST.start + i * DUST.every, () => this.goldenMeteor(i));
+		host.later(DUST.start, () => host.hear(stardust));
 	}
 
 	update(dt: number) {
-		this.time += dt;
-		const t = (this.storm ?? 0) + dt;
-		this.storm = t;
+		this.storm += dt;
+		const t = this.storm;
 		this.next -= dt * STORM.rate * ramp(t, ...STORM.rise, ...STORM.calm);
 		while (this.next < 0) {
 			this.next += between(0.6, 1.4);
 			this.meteor();
 		}
-		while (this.dusted < DUST.count && t >= DUST.start + this.dusted * DUST.every) {
-			this.dusted++;
-			this.goldenMeteor();
-		}
-		if (this.dusted === 1 && t - dt < DUST.start) this.host.hear(stardust);
 		this.move(dt);
 		this.wobble(t);
-		this.edge =
-			(EDGE.opacity + (EDGE.flare - EDGE.opacity) * smooth(t / 1.5)) * (1 - smooth((t - 9) / 5));
-		this.edgeSize = EDGE.size + EDGE.grow + (EDGE.storm - EDGE.size - EDGE.grow) * smooth(t / 1.5);
-		this.draw();
+		const flaring = smooth(t / 1.5);
+		this.edge = THREE.MathUtils.lerp(EDGE.opacity, EDGE.flare, flaring) * (1 - rise(t, 9, 14));
+		this.draw(THREE.MathUtils.lerp(EDGE.size + EDGE.grow, EDGE.storm, flaring));
 		if (t < STORM.length || this.meteors.length) return true;
-		this.end();
+		// The next one finds its way afresh.
+		this.pull.set(0, 0);
+		this.trail.length = 0;
 		return false;
 	}
 
@@ -252,24 +254,6 @@ export class MeteorStorm implements Gathering {
 		}
 	}
 
-	private still() {
-		for (const { object, x, rx, rz } of this.planets) {
-			object.position.x = x;
-			object.rotation.x = rx;
-			object.rotation.z = rz;
-		}
-		this.planets = [];
-	}
-
-	private end() {
-		this.storm = undefined;
-		this.still();
-		this.pull.set(0, 0);
-		this.trail.length = 0;
-		this.edge = 0;
-		this.rest();
-	}
-
 	/** A meteor crossing the screen at depth `z` the way the children dragged, from beyond one edge to the other. */
 	private launch(
 		z: number,
@@ -277,9 +261,10 @@ export class MeteorStorm implements Gathering {
 		length: number,
 		width: number,
 		colour: string,
-		{ spread = 0.1, middle = 1, pop = false, dust = false } = {}
+		{ spread = 0.1, middle = 1, pop = false, dust = false }
 	) {
-		const { width: w, height: h } = view(this.host, z);
+		const w = this.host.halfWidth(z);
+		const h = this.host.halfHeight(z);
 		const angle = Math.atan2(this.way.y, this.way.x) + between(-spread, spread);
 		const dx = Math.cos(angle);
 		const dy = Math.sin(angle);
@@ -308,13 +293,8 @@ export class MeteorStorm implements Gathering {
 
 	/** A shooting star of the build-up: pale at first, more and more colourful as the level rises. */
 	private shootingStar(level: number) {
-		this.made();
 		const colour =
-			random() < level * 0.8
-				? STORM.colours[Math.floor(random() * STORM.colours.length)]
-				: random() < 0.5
-					? '#cfe8ff'
-					: '#ffffff';
+			random() < level * 0.8 ? pick(STORM.colours) : random() < 0.5 ? '#cfe8ff' : '#ffffff';
 		this.launch(
 			between(...GATHER.depth),
 			between(...GATHER.speed),
@@ -323,8 +303,8 @@ export class MeteorStorm implements Gathering {
 			colour,
 			{ spread: GATHER.spread }
 		);
-		if (this.time - this.heard > GATHER.hush && random() < 0.35 + 0.4 * level) {
-			this.heard = this.time;
+		if (this.host.time - this.heard > GATHER.hush && random() < 0.35 + 0.4 * level) {
+			this.heard = this.host.time;
 			this.host.hear(() => streakBy(0.012 + 0.012 * level));
 		}
 	}
@@ -339,23 +319,23 @@ export class MeteorStorm implements Gathering {
 			between(...STORM.speed) * (0.85 + 0.3 * near),
 			between(...STORM.tail),
 			between(...STORM.width),
-			STORM.colours[Math.floor(random() * STORM.colours.length)],
+			pick(STORM.colours),
 			{ pop: random() < STORM.pops }
 		);
-		if (this.time - this.heard > 0.45 && random() < 0.5) {
-			this.heard = this.time;
+		if (this.host.time - this.heard > 0.45 && random() < 0.5) {
+			this.heard = this.host.time;
 			this.host.hear(() => streakBy(0.02));
 		}
 	}
 
-	/** A slow golden meteor through the middle of the sky, leaving stardust for the creatures. */
-	private goldenMeteor() {
+	/** A slow golden meteor through the middle of the sky, the `i`th, leaving stardust for the creatures. */
+	private goldenMeteor(i: number) {
 		this.launch(
 			DUST.depth,
 			DUST.speed,
 			DUST.length,
 			DUST.width,
-			DUST.colours[this.dusted % DUST.colours.length],
+			DUST.colours[i % DUST.colours.length],
 			{ spread: 0.05, middle: DUST.middle, dust: true }
 		);
 	}
@@ -366,12 +346,8 @@ export class MeteorStorm implements Gathering {
 			const m = this.meteors[i];
 			m.age += dt;
 			m.at.addScaledVector(m.velocity, dt);
-			if (m.age >= m.pop) {
-				this.pop(m);
-				this.meteors.splice(i, 1);
-				continue;
-			}
-			if (m.age >= m.life) {
+			if (m.age >= m.pop || m.age >= m.life) {
+				if (m.age >= m.pop) this.pop(m);
 				this.meteors.splice(i, 1);
 				continue;
 			}
@@ -404,7 +380,7 @@ export class MeteorStorm implements Gathering {
 		const { width, height } = this.host.screen();
 		if (spot.x < 0 || spot.y < 0 || spot.x > width || spot.y > height) return;
 		const food = this.host.worldAt(spot.x, spot.y);
-		food.y = THREE.MathUtils.clamp(food.y, -DUST.band, DUST.band);
+		food.y = clamp(food.y, -DUST.band, DUST.band);
 		this.host.dropFood(food, count);
 	}
 
@@ -415,73 +391,51 @@ export class MeteorStorm implements Gathering {
 			speed: 2.6,
 			life: 1.3
 		});
-		if (this.time - this.tinkled > 0.2) {
-			this.tinkled = this.time;
+		if (this.host.time - this.tinkled > 0.2) {
+			this.tinkled = this.host.time;
 			this.host.hear(sparkle);
 		}
 	}
 
-	/** Shows the meteors, and the glow at the edge they come from. */
-	private draw() {
-		const parts = this.made();
-		const { streaks, heads, edge } = parts;
+	/** Shows the meteors, and the glow at the edge they come from, `size` big. */
+	private draw(size: number) {
+		const { streaks, heads } = this;
 		streaks.clear();
 		heads.clear();
 		for (const m of this.meteors) {
 			const alpha = Math.min(1, m.age / 0.15);
-			streaks.put(m.at, m.angle, m.length * Math.min(1, m.age * 4), m.width, m.colour, alpha);
-			heads.put(m.at, 0, m.head, m.head, m.colour, alpha * 0.9);
+			streaks.add(m.at, m.angle, m.length * Math.min(1, m.age * 4), m.width, m.colour, alpha);
+			heads.add(m.at, 0, m.head, m.head, m.colour, alpha * 0.9);
 		}
-		streaks.show();
-		heads.show();
-		const { width: w, height: h } = view(this.host, EDGE.depth);
+		streaks.commit();
+		heads.commit();
+		const w = this.host.halfWidth(EDGE.depth);
+		const h = this.host.halfHeight(EDGE.depth);
 		const back = toEdge(0, 0, -this.way.x, -this.way.y, w, h) * 0.94;
 		const along = Math.abs(this.way.x) * h + Math.abs(this.way.y) * w;
-		for (const [i, sprite] of edge.entries()) {
-			const opacity = this.edge * (0.85 + 0.15 * Math.sin(this.time * 1.7 + i * 2.1));
+		for (const [i, sprite] of this.glows.entries()) {
+			const opacity = this.edge * (0.85 + 0.15 * Math.sin(this.host.time * 1.7 + i * 2.1));
 			sprite.visible = opacity > 0.005;
 			if (!sprite.visible) continue;
-			const shift = (i - 1) * 0.45 * along + Math.sin(this.time * 0.6 + i) * 0.08 * along;
+			const shift = (i - 1) * 0.45 * along + Math.sin(this.host.time * 0.6 + i) * 0.08 * along;
 			sprite.position.set(
 				-this.way.x * back - this.way.y * shift,
 				-this.way.y * back + this.way.x * shift,
 				EDGE.depth
 			);
-			sprite.scale.setScalar(this.edgeSize * (i === 1 ? 1 : 0.8));
+			sprite.scale.setScalar(size * (i === 1 ? 1 : 0.8));
 			sprite.material.opacity = opacity;
 		}
 	}
 
-	/** The meshes, made the first time they're needed and kept while the world is open; in the scene while on. */
-	private made() {
-		if (!this.parts) {
-			const root = new THREE.Group();
-			const streaks = new Lights(160, 'streak');
-			const heads = new Lights(160, 'glow');
-			const edge = EDGE.colours.map((colour) => glow(colour, EDGE.size, 0));
-			root.add(...edge, streaks.mesh, heads.mesh);
-			this.parts = { root, streaks, heads, edge };
-		}
-		if (!this.parts.root.parent) this.host.scene.add(this.parts.root);
-		return this.parts;
-	}
-
-	/** Nothing to show: out of the scene, so it costs nothing. */
-	private rest() {
-		this.parts?.root.removeFromParent();
-	}
-
-	hits(x: number, y: number) {
-		return this.catching(x, y) !== undefined;
-	}
-
-	/** A child caught a meteor: it bursts into sparkles, and a golden one leaves more stardust. */
+	/** A touch: true when it caught a meteor, which bursts into sparkles, and a golden one leaves more stardust. */
 	touch(x: number, y: number) {
 		const m = this.catching(x, y);
-		if (!m) return;
+		if (!m) return false;
 		this.meteors.splice(this.meteors.indexOf(m), 1);
 		this.pop(m);
 		if (m.dust) this.dust(m.at, 4);
+		return true;
 	}
 
 	/** The meteor whose head is nearest a touch, if one is near enough to catch. */
@@ -500,15 +454,8 @@ export class MeteorStorm implements Gathering {
 	}
 
 	dispose() {
-		this.still();
-		this.meteors.length = 0;
-		if (!this.parts) return;
-		const { streaks, heads, edge, root } = this.parts;
-		streaks.dispose();
-		heads.dispose();
-		// The glow's picture is shared with the rest of the world, so only its paint goes.
-		for (const sprite of edge) sprite.material.dispose();
-		root.removeFromParent();
-		this.parts = undefined;
+		this.streaks.dispose();
+		this.heads.dispose();
+		for (const sprite of this.glows) free(sprite);
 	}
 }

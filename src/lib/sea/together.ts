@@ -17,12 +17,10 @@ import { Whirlpool } from './together-whirlpool.ts';
 export interface Sea extends Host {
 	readonly creatures: Creature[];
 	readonly ocean: Ocean;
-	/** The sea's clock, in seconds. */
-	readonly time: number;
-	/** The point in the sea under a point on the screen, at depth z. */
-	worldAt(x: number, y: number, z?: number): THREE.Vector3;
-	/** Where each finger on the screen is now, in the water. */
-	fingertips(): { id: number; at: THREE.Vector3 }[];
+	/** The point in the sea under a spot of the screen. */
+	worldAt(x: number, y: number): THREE.Vector3;
+	/** Every finger on the screen, by its number, and where it is in the water. */
+	readonly fingers: ReadonlyMap<number, { readonly world: THREE.Vector3 }>;
 }
 
 export function gatherings(host: Sea): Record<Gesture, Gathering> {

@@ -32,9 +32,6 @@ export const allSpecies: Figure[] = worlds
 	.flatMap((world) => world.species)
 	.sort((a, b) => a.index - b.index);
 
-/** One more than the highest species number: the markers the scanner looks for are below 4 × this. */
-export const speciesCount = Math.max(...allSpecies.map((s) => s.index)) + 1;
-
 export const speciesByIndex = new Map(allSpecies.map((s) => [s.index, s]));
 export const speciesById = new Map(allSpecies.map((s) => [s.id, s]));
 

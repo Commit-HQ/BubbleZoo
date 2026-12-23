@@ -6,9 +6,12 @@
 // props are, all of them in one drawing.
 
 import * as THREE from 'three';
-import { between, smooth, type Host } from '../happenings.ts';
+import { free } from '#lib/engine/cutouts.ts';
+import { between, clamp01, smooth } from '#lib/maths.ts';
+import type { Prop } from '#lib/worlds/types.ts';
+import type { Host } from '../happenings.ts';
 import { Kind } from '../particles.ts';
-import { GROUND } from '../scenery.ts';
+import { GROUND, unlit } from '../scenery.ts';
 
 /**
  * The drifts in front, back row and front row, just in front of where the creatures walk: their depths, how deep
@@ -34,8 +37,20 @@ const MELT = 20;
 /** Glints of sunshine on the snow, a second, when the drifts are full and the sky clear. */
 const GLINTS = 3;
 
-/** The world's colour at night for unlit paper, as the stage darkens the hills (stage.ts). */
-const NIGHT_TINT = new THREE.Color('#27325f');
+/**
+ * Where snow heaps up on the props, at their own size: `out` from their middle on the side the wind came from, or
+ * `up` on top, and how wide, high and deep.
+ */
+type Place = { out: number; up: number; size: [number, number, number] };
+const HEAPS: Partial<Record<Prop['kind'], Place[]>> = {
+	pine: [{ out: 0.2, up: 0, size: [0.8, 0.36, 0.7] }],
+	igloo: [{ out: 1.15, up: 0, size: [0.75, 0.6, 0.9] }],
+	rock: [
+		{ out: 0.62, up: 0, size: [0.5, 0.3, 0.55] },
+		{ out: 0, up: 0.58, size: [0.52, 0.2, 0.42] }
+	]
+};
+
 const WHITE = new THREE.Color('#ffffff');
 const LIT = new THREE.Color('#f7fbff');
 
@@ -80,6 +95,7 @@ export class Drifts {
 	private readonly heaps: Heap[] = [];
 	private readonly domes: THREE.InstancedMesh;
 	private glint = 0;
+	/** How much had piled up when it was last drawn. */
 	private shown = -1;
 
 	/** `way` is the way the wind blew: snow heaps up on the side of things it came from. */
@@ -134,42 +150,24 @@ export class Drifts {
 		);
 		this.front.frustumCulled = false;
 
-		// Heaps against the props, on the side the wind came from, and a cap on each rock.
-		const kinds = (host.world.scene.props ?? []).flatMap((prop) =>
-			Array(prop.count).fill(prop.kind)
-		);
-		for (const [i, object] of host.props.group.children.entries()) {
-			const kind = kinds[i];
-			const s = object.scale.x;
-			const at = object.position.clone();
+		// Heaps against the props, on the side the wind came from, and a cap on each rock, which grows sooner.
+		for (const { prop, object } of host.props.placed) {
 			const lag = between(0, LAG);
-			if (kind === 'pine') {
-				at.x -= way * 0.2 * s;
-				this.heaps.push({ at, size: new THREE.Vector3(0.8, 0.36, 0.7).multiplyScalar(s), lag });
-			} else if (kind === 'igloo') {
-				at.x -= way * 1.15 * s;
-				this.heaps.push({ at, size: new THREE.Vector3(0.75, 0.6, 0.9).multiplyScalar(s), lag });
-			} else if (kind === 'rock') {
+			const s = object.scale.x;
+			for (const { out, up, size } of HEAPS[prop.kind] ?? [])
 				this.heaps.push({
-					at: at.clone().setX(at.x - way * 0.62 * s),
-					size: new THREE.Vector3(0.5, 0.3, 0.55).multiplyScalar(s),
-					lag
+					at: object.position.clone().add(new THREE.Vector3(-way * out * s, up * s, 0)),
+					size: new THREE.Vector3(...size).multiplyScalar(s),
+					lag: up ? lag * 0.5 : lag
 				});
-				this.heaps.push({
-					at: at.setY(at.y + 0.58 * s),
-					size: new THREE.Vector3(0.52, 0.2, 0.42).multiplyScalar(s),
-					lag: lag * 0.5
-				});
-			}
 		}
 		this.domes = new THREE.InstancedMesh(
 			new THREE.SphereGeometry(1, 10, 4, 0, Math.PI * 2, 0, Math.PI / 2),
 			new THREE.MeshLambertMaterial({ color: '#ffffff', flatShading: true }),
-			Math.max(1, this.heaps.length)
+			this.heaps.length
 		);
-		this.domes.count = this.heaps.length;
 		this.domes.frustumCulled = false;
-		this.show(0);
+		this.show();
 		host.scene.add(this.front, this.domes);
 	}
 
@@ -183,19 +181,20 @@ export class Drifts {
 	update(dt: number) {
 		this.since += dt;
 		if (this.since > STAY) this.piled = Math.max(0, this.piled - dt / MELT);
-		this.show(this.piled);
-		this.tint();
+		this.show();
+		// The cut-out isn't lit, so it darkens with the world by its colour, as the hills do.
+		unlit(this.front.material.color, this.host.mood);
 		this.sparkle(dt);
 		return this.piled > 0 || this.since < STAY;
 	}
 
-	/** How high each place has grown when `piled` has fallen: the places that wait grow last and melt first. */
-	private grown(piled: number, lag: number) {
-		return smooth((piled - lag) / (1 - LAG));
+	/** How high a place has grown: those that wait, by their `lag`, grow last and melt first. */
+	private grown(lag: number) {
+		return smooth((this.piled - lag) / (1 - LAG));
 	}
 
-	private show(piled: number) {
-		const { host } = this;
+	private show() {
+		const { host, piled } = this;
 		// As wide as the screen, whatever its shape.
 		this.front.scale.x = host.halfWidth(ROWS[0].z) * 1.06;
 		if (piled === this.shown) return;
@@ -204,7 +203,7 @@ export class Drifts {
 		const colour = this.front.geometry.getAttribute('color') as THREE.BufferAttribute;
 		const paint = new THREE.Color();
 		for (const [r, column] of this.heights.entries()) {
-			for (const place of column) place.now = place.full * this.grown(piled, place.lag);
+			for (const place of column) place.now = place.full * this.grown(place.lag);
 			const shade = new THREE.Color(ROWS[r].shade);
 			for (const [i, { now }] of column.entries()) {
 				const base = (r * (COLUMNS + 1) + i) * 4;
@@ -212,7 +211,7 @@ export class Drifts {
 				position.setY(base + 3, GROUND + now);
 				// The sun is to the right: slopes facing it are bright, slopes facing away in a soft blue shade.
 				const slope = (column[Math.min(COLUMNS, i + 1)].now - column[Math.max(0, i - 1)].now) * 5;
-				paint.copy(LIT).lerp(shade, THREE.MathUtils.clamp(0.35 + slope, 0, 1));
+				paint.copy(LIT).lerp(shade, clamp01(0.35 + slope));
 				colour.setXYZ(base, shade.r, shade.g, shade.b);
 				colour.setXYZ(base + 1, shade.r, shade.g, shade.b);
 				colour.setXYZ(base + 2, paint.r, paint.g, paint.b);
@@ -227,19 +226,13 @@ export class Drifts {
 		const turn = new THREE.Quaternion();
 		for (const [i, heap] of this.heaps.entries()) {
 			// A heap spreads a little as it grows, and grows up most.
-			const grown = this.grown(piled, heap.lag);
+			const grown = this.grown(heap.lag);
 			grow.set(0.55 + 0.45 * grown, Math.max(0.001, grown), 0.55 + 0.45 * grown);
 			matrix.compose(heap.at, turn, size.copy(heap.size).multiply(grow));
 			this.domes.setMatrixAt(i, matrix);
 		}
 		this.domes.instanceMatrix.needsUpdate = true;
 		this.domes.visible = this.front.visible = piled > 0;
-	}
-
-	/** The cut-out isn't lit, so it darkens with the world by its colour, as the hills do. */
-	private tint() {
-		const { dim, night } = this.host.mood;
-		this.front.material.color.setScalar(1 - 0.12 * dim).lerp(NIGHT_TINT, night * 0.9);
 	}
 
 	/** Now and then the sun glints on the crest of a drift, once the sky has cleared. */
@@ -265,12 +258,7 @@ export class Drifts {
 	}
 
 	dispose() {
-		this.front.geometry.dispose();
-		this.front.material.dispose();
-		this.front.removeFromParent();
-		this.domes.geometry.dispose();
-		(this.domes.material as THREE.Material).dispose();
-		this.domes.dispose();
-		this.domes.removeFromParent();
+		free(this.front);
+		free(this.domes);
 	}
 }

@@ -1,27 +1,28 @@
-// A land world's scenery, built from its plain description
-// (SceneConfig): the sky, rows of hills, the ground, a strip of water, and props scattered around where the
-// creatures play, all simple low-poly shapes that a smart board draws easily. The props are placed with a
-// seeded random, so a world looks the same each time it opens.
+// A land world's scenery, built from its plain description (SceneConfig): the sky, rows of hills, the ground, a
+// strip of water, and props scattered around where the creatures play, all simple low-poly shapes that a smart
+// board draws easily. The props are placed with a seeded random, so a world looks the same each time it opens.
 
 import * as THREE from 'three';
+import { flatten } from '#lib/engine/cutouts.ts';
+import { hashGlsl, screenVertex, worldVertex } from '#lib/engine/glsl.ts';
+import { toTexture } from '#lib/engine/paint.ts';
+import { clamp01, mulberry } from '#lib/maths.ts';
 import type { Prop, SceneConfig } from '#lib/worlds/types.ts';
-import { mulberry } from '#lib/sea/paint.ts';
 
-/** The ground's height in a land world. */
+/** The ground's height in a land world, and its water's, a little above it. */
 export const GROUND = -3;
+export const WATER = GROUND + 0.03;
+
+/**
+ * The rainbow's place in the sky, when one is out: its middle (across and up the screen, 0 to 1), its radius as a
+ * share of the screen's height, and how much of that radius its band of colours takes.
+ */
+export const RAINBOW = { x: 0.64, y: 0.3, radius: 0.52, band: 0.17 };
 
 const lambert = (
 	colour: THREE.ColorRepresentation,
 	options: THREE.MeshLambertMaterialParameters = {}
 ) => new THREE.MeshLambertMaterial({ color: colour, flatShading: true, ...options });
-
-const skyVertex = /* glsl */ `
-varying vec2 vNdc;
-void main() {
-	vNdc = position.xy;
-	gl_Position = vec4(position.xy, 0.9999, 1.0);
-}
-`;
 
 // Drawn for every pixel of the sky, so it stays round and sharp on any screen: the sky's colours, brightening
 // towards the horizon; a sun with a soft glow and gentle rays that turn slowly; stars that twinkle, each on its
@@ -35,7 +36,6 @@ uniform float uPixels;
 uniform float uTime;
 uniform vec3 uSun;
 uniform vec3 uSunColour;
-uniform float uSunOn;
 uniform float uStars;
 uniform float uStarFade;
 uniform float uDim;
@@ -43,10 +43,7 @@ uniform float uNight;
 uniform vec4 uRainbow;
 varying vec2 vNdc;
 
-float hash(vec2 p) {
-	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-}
-
+${hashGlsl}
 // A star in some of the cells of a grid, each with its own place, size, brightness and twinkle.
 float stars(vec2 p, float cells, float chance) {
 	vec2 q = p * cells;
@@ -81,7 +78,7 @@ void main() {
 
 	if (uRainbow.w > 0.0) {
 		vec2 centre = vec2((uRainbow.x * 2.0 - 1.0) * uAspect, uRainbow.y * 2.0 - 1.0);
-		float band = (1.0 - length(p - centre) / (uRainbow.z * 2.0)) / 0.17;
+		float band = (1.0 - length(p - centre) / (uRainbow.z * 2.0)) / ${RAINBOW.band};
 		if (band > 0.0 && band < 1.0) {
 			vec3 bow = mix(hue(band * 0.78), vec3(1.0), 0.18);
 			float edge = smoothstep(0.0, 0.14, band) * smoothstep(1.0, 0.86, band);
@@ -89,20 +86,18 @@ void main() {
 		}
 	}
 
-	if (uSunOn > 0.0) {
-		vec2 d = p - vec2((uSun.x * 2.0 - 1.0) * uAspect, uSun.y * 2.0 - 1.0);
-		float radius = uSun.z * 2.0;
-		float r = length(d) / radius;
-		float edge = 3.0 / (radius * uPixels * 0.5);
-		// The sun has set by a dusk of 0.65, so a night's moon has the sky to itself.
-		float on = uSunOn * (1.0 - uDim) * (1.0 - smoothstep(0.0, 0.65, uNight));
-		float glow = exp(-max(r - 1.0, 0.0) * 1.4) * 0.5 + exp(-r * 0.3) * 0.22;
-		float rays = pow(0.5 + 0.5 * sin(atan(d.y, d.x) * 9.0 + uTime * 0.12), 3.0);
-		rays *= smoothstep(3.6, 1.3, r) * smoothstep(1.0, 1.3, r) * 0.28;
-		colour = mix(colour, uSunColour, clamp(glow + rays, 0.0, 1.0) * on);
-		vec3 face = mix(uSunColour, vec3(1.0), 0.45 * smoothstep(0.9, 0.0, r));
-		colour = mix(colour, face, smoothstep(1.0 + edge, 1.0 - edge, r) * on);
-	}
+	vec2 d = p - vec2((uSun.x * 2.0 - 1.0) * uAspect, uSun.y * 2.0 - 1.0);
+	float radius = uSun.z * 2.0;
+	float r = length(d) / radius;
+	float edge = 3.0 / (radius * uPixels * 0.5);
+	// The sun has set by a dusk of 0.65, so a night's moon has the sky to itself.
+	float on = (1.0 - uDim) * (1.0 - smoothstep(0.0, 0.65, uNight));
+	float glow = exp(-max(r - 1.0, 0.0) * 1.4) * 0.5 + exp(-r * 0.3) * 0.22;
+	float rays = pow(0.5 + 0.5 * sin(atan(d.y, d.x) * 9.0 + uTime * 0.12), 3.0);
+	rays *= smoothstep(3.6, 1.3, r) * smoothstep(1.0, 1.3, r) * 0.28;
+	colour = mix(colour, uSunColour, clamp(glow + rays, 0.0, 1.0) * on);
+	vec3 face = mix(uSunColour, vec3(1.0), 0.45 * smoothstep(0.9, 0.0, r));
+	colour = mix(colour, face, smoothstep(1.0 + edge, 1.0 - edge, r) * on);
 
 	// Under a rain cloud the sky goes grey.
 	colour = mix(colour, vec3(dot(colour, vec3(0.3, 0.55, 0.15))) * 0.78, uDim * 0.7);
@@ -111,63 +106,45 @@ void main() {
 }
 `;
 
-/** The sky behind everything, drawn for the screen it's on (see skyFragment), and its uniforms. */
-export type Sky = {
-	mesh: THREE.Mesh;
-	uniforms: {
-		uTop: { value: THREE.Color };
-		uHorizon: { value: THREE.Color };
-		uHorizonY: { value: number };
-		uAspect: { value: number };
-		uPixels: { value: number };
-		uTime: { value: number };
-		uSun: { value: THREE.Vector3 };
-		uSunColour: { value: THREE.Color };
-		uSunOn: { value: number };
-		uStars: { value: number };
-		uStarFade: { value: number };
-		/** How grey the sky is under a rain cloud, from 0 to 1. */
-		uDim: { value: number };
-		/** Night, from 0 (day) to 1: a deep blue sky with stars, and no sun. */
-		uNight: { value: number };
-		/** A rainbow: its centre (0 to 1 across and up the screen), its radius as a share of the height, and how much
-		 * of it shows. */
-		uRainbow: { value: THREE.Vector4 };
-	};
-};
-
-/** The sky: its colours, a sun, and stars, which over a horizon fade towards it, and in space are everywhere. */
-export function sky(config: SceneConfig['sky'], horizon = true): Sky {
+/**
+ * The sky behind everything, drawn for the screen it's on (see skyFragment), and its uniforms: its colours, a sun, and
+ * stars, which over a horizon fade towards it, and in space are everywhere.
+ */
+export function sky(config: SceneConfig['sky'], horizon: boolean) {
 	const { sun } = config;
-	const uniforms: Sky['uniforms'] = {
+	const uniforms = {
 		uTop: { value: new THREE.Color(config.top) },
 		uHorizon: { value: new THREE.Color(config.horizon) },
 		uHorizonY: { value: -1 },
 		uAspect: { value: 1 },
 		uPixels: { value: 1080 },
 		uTime: { value: 0 },
-		uSun: { value: new THREE.Vector3(sun?.x ?? 0.5, 1 - (sun?.y ?? 0.5), sun?.size ?? 0.05) },
-		uSunColour: { value: new THREE.Color(sun?.colour ?? '#ffffff') },
-		uSunOn: { value: sun ? 1 : 0 },
-		uStars: { value: Math.min(1, (config.stars ?? 0) / 1.6) },
+		uSun: { value: new THREE.Vector3(sun.x, 1 - sun.y, sun.size) },
+		uSunColour: { value: new THREE.Color(sun.colour) },
+		uStars: { value: config.stars ?? 0 },
 		uStarFade: { value: horizon ? 1 : 0 },
+		/** How grey the sky is under a rain cloud, from 0 to 1. */
 		uDim: { value: 0 },
+		/** Night, from 0 (day) to 1: a deep blue sky with stars, and no sun. */
 		uNight: { value: 0 },
-		uRainbow: { value: new THREE.Vector4(0.5, 0, 0.5, 0) }
+		/** The rainbow: its place (RAINBOW), and how much of it shows. */
+		uRainbow: { value: new THREE.Vector4(RAINBOW.x, RAINBOW.y, RAINBOW.radius, 0) }
 	};
 	const mesh = new THREE.Mesh(
 		new THREE.PlaneGeometry(2, 2),
 		new THREE.ShaderMaterial({
-			vertexShader: skyVertex,
+			vertexShader: screenVertex,
 			fragmentShader: skyFragment,
 			uniforms,
 			depthWrite: false
 		})
 	);
 	mesh.frustumCulled = false;
-	mesh.renderOrder = -1;
+	// After what stands in front of it, so it's drawn only where it shows.
+	mesh.renderOrder = 1;
 	return { mesh, uniforms };
 }
+export type Sky = ReturnType<typeof sky>;
 
 /**
  * A cloud's picture, in white: round puffs (x, y, radius, on 256 × 128), solid out to `solid` of their radius,
@@ -216,9 +193,7 @@ export function cloudTexture(
 		context.fillStyle = cut;
 		context.fillRect(0, bottom - 6, 256, 128);
 	}
-	const texture = new THREE.CanvasTexture(canvas);
-	texture.colorSpace = THREE.SRGBColorSpace;
-	return texture;
+	return toTexture(canvas);
 }
 
 /** A cloud's picture: puffs on a flat bottom, white above and shaded below. */
@@ -238,13 +213,28 @@ function cloudPicture(random: () => number, shade: string) {
 
 const RAIN_GREY = new THREE.Color('#9aa3ad');
 const NIGHT_CLOUD = new THREE.Color('#2a3358');
+const NIGHT_PAPER = new THREE.Color('#27325f');
+
+/** Darkens a cloud's colour for the night, from 0 (day) to 1. */
+export const nightCloud = (colour: THREE.Color, night: number) =>
+	colour.lerp(NIGHT_CLOUD, night * 0.85);
+
+/**
+ * What darkens something the lights don't light (the hills, a snowdrift) as the world darkens: its paint's own colour,
+ * white by day, a little grey under clouds and blue at night.
+ */
+export const unlit = (colour: THREE.Color, { dim, night }: { dim: number; night: number }) =>
+	colour.setScalar(1 - 0.12 * dim).lerp(NIGHT_PAPER, night * 0.9);
 
 /** Clouds drifting slowly across the sky, far behind the hills, faster in a wind, and grey before rain. */
 export class Clouds {
 	readonly group = new THREE.Group();
-	private readonly clouds: { mesh: THREE.Mesh; speed: number; width: number }[] = [];
+	private readonly clouds: {
+		mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+		speed: number;
+		width: number;
+	}[] = [];
 	private readonly textures: THREE.Texture[];
-	private readonly material: THREE.MeshBasicMaterial;
 	private readonly colour: THREE.Color;
 
 	constructor(
@@ -254,17 +244,18 @@ export class Clouds {
 		const random = mulberry(5);
 		this.colour = new THREE.Color(config.colour);
 		this.textures = [0, 1, 2].map(() => cloudPicture(random, config.shade));
-		this.material = new THREE.MeshBasicMaterial({
-			color: this.colour.clone(),
-			transparent: true,
-			depthWrite: false,
-			fog: false
-		});
 		const plane = new THREE.PlaneGeometry(1, 0.5);
 		for (let i = 0; i < config.count; i++) {
-			const material = this.material.clone();
-			material.map = this.textures[i % this.textures.length];
-			const mesh = new THREE.Mesh(plane, material);
+			const mesh = new THREE.Mesh(
+				plane,
+				new THREE.MeshBasicMaterial({
+					map: this.textures[i % this.textures.length],
+					color: this.colour,
+					transparent: true,
+					depthWrite: false,
+					fog: false
+				})
+			);
 			const z = -50 - random() * 10;
 			const width = 13 + random() * 9;
 			mesh.scale.set(width * (random() < 0.5 ? -1 : 1), width, 1);
@@ -293,19 +284,19 @@ export class Clouds {
 	}
 
 	/** Greys the clouds for rain, 0 as they are and 1 a rain cloud's grey, and darkens them for the night. */
-	shade(grey: number, night = 0) {
-		for (const cloud of this.clouds)
-			(cloud.mesh.material as THREE.MeshBasicMaterial).color
-				.copy(this.colour)
-				.lerp(RAIN_GREY, grey)
-				.lerp(NIGHT_CLOUD, night * 0.85);
+	shade(grey: number, night: number) {
+		for (const { mesh } of this.clouds)
+			nightCloud(mesh.material.color.copy(this.colour).lerp(RAIN_GREY, grey), night);
 	}
 
+	/** Clears the clouds away, 0 as they are and 1 none to be seen, so the sky behind them shows. */
+	clear(amount: number) {
+		for (const { mesh } of this.clouds) mesh.material.opacity = 1 - amount;
+	}
+
+	/** Frees the clouds' pictures; their shape and paints go with the rest of the world's. */
 	dispose() {
 		for (const texture of this.textures) texture.dispose();
-		this.material.dispose();
-		for (const cloud of this.clouds) (cloud.mesh.material as THREE.Material).dispose();
-		this.clouds[0]?.mesh.geometry.dispose();
 	}
 }
 
@@ -316,7 +307,7 @@ export function ground(config: NonNullable<SceneConfig['ground']>) {
 	geometry.translate(0, GROUND, -20);
 	const near = new THREE.Color(config.near);
 	const far = new THREE.Color(config.far);
-	const speckle = new THREE.Color(config.speckles ?? config.near);
+	const speckle = new THREE.Color(config.speckles);
 	const random = mulberry(11);
 	const position = geometry.getAttribute('position');
 	const colours: number[] = [];
@@ -329,7 +320,7 @@ export function ground(config: NonNullable<SceneConfig['ground']>) {
 			i,
 			GROUND + (Math.sin(x * 0.35) * 0.4 + Math.sin(x * 0.13 + z * 0.2) * 0.6) * away
 		);
-		const colour = near.clone().lerp(far, Math.min(1, Math.max(0, (3 - z) / 30)));
+		const colour = near.clone().lerp(far, clamp01((3 - z) / 30));
 		if (random() < 0.18) colour.lerp(speckle, 0.6);
 		colours.push(colour.r, colour.g, colour.b);
 	}
@@ -339,10 +330,10 @@ export function ground(config: NonNullable<SceneConfig['ground']>) {
 }
 
 /** Rows of hills on the horizon, the farthest palest, with snowy tops if asked. */
-export function hills(config: NonNullable<SceneConfig['hills']>) {
-	const group = new THREE.Group();
+export function hills(config: SceneConfig['hills']) {
+	if (!config) return [];
 	const random = mulberry(23);
-	config.colours.forEach((colour, row) => {
+	return config.colours.map((colour, row) => {
 		const z = -24 - row * 9;
 		const segments = 90;
 		const shape = new THREE.Shape();
@@ -375,24 +366,11 @@ export function hills(config: NonNullable<SceneConfig['hills']>) {
 			colours.push(c.r, c.g, c.b);
 		}
 		geometry.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
-		const mesh = new THREE.Mesh(
-			geometry,
-			new THREE.MeshBasicMaterial({ vertexColors: true, fog: true })
-		);
+		const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ vertexColors: true }));
 		mesh.position.z = z;
-		group.add(mesh);
+		return mesh;
 	});
-	return group;
 }
-
-const waterVertex = /* glsl */ `
-varying vec3 vWorld;
-void main() {
-	vec4 world = modelMatrix * vec4(position, 1.0);
-	vWorld = world.xyz;
-	gl_Position = projectionMatrix * viewMatrix * world;
-}
-`;
 
 const waterFragment = /* glsl */ `
 uniform float uTime;
@@ -414,12 +392,11 @@ void main() {
 
 /** A strip of water across the ground, gently glinting, which hides a paddler's feet. */
 export function water(config: NonNullable<SceneConfig['water']>, fog: THREE.Color) {
-	const depth = Math.abs(config.to - config.from);
-	const geometry = new THREE.PlaneGeometry(140, depth, 1, 1);
+	const geometry = new THREE.PlaneGeometry(140, config.to - config.from, 1, 1);
 	geometry.rotateX(-Math.PI / 2);
-	geometry.translate(0, GROUND + 0.03, (config.from + config.to) / 2);
+	geometry.translate(0, WATER, (config.from + config.to) / 2);
 	const material = new THREE.ShaderMaterial({
-		vertexShader: waterVertex,
+		vertexShader: worldVertex,
 		fragmentShader: waterFragment,
 		uniforms: {
 			uTime: { value: 0 },
@@ -432,7 +409,7 @@ export function water(config: NonNullable<SceneConfig['water']>, fog: THREE.Colo
 	return new THREE.Mesh(geometry, material);
 }
 
-// Props, each standing on y = 0 at its own origin, about one to three units tall.
+// Props, each standing on y = 0 at its own origin, about one to three units tall, put together from simple shapes.
 
 function pine(colour: string, snow: boolean, random: () => number) {
 	const group = new THREE.Group();
@@ -545,7 +522,10 @@ function reed(colour: string, random: () => number) {
 	return group;
 }
 
-function lily(colour: string, flower: string | undefined, random: () => number) {
+/** How high a lily's pad lies, over its foot. */
+export const PAD = 0.05;
+
+function lily(colour: string, flower: string, random: () => number) {
 	const group = new THREE.Group();
 	const pad = new THREE.Mesh(
 		new THREE.CircleGeometry(0.45 + random() * 0.2, 14, 0.4, Math.PI * 2 - 0.5),
@@ -553,9 +533,9 @@ function lily(colour: string, flower: string | undefined, random: () => number) 
 	);
 	pad.rotation.x = -Math.PI / 2;
 	pad.rotation.z = random() * 6;
-	pad.position.y = 0.05;
+	pad.position.y = PAD;
 	group.add(pad);
-	if (flower && random() < 0.6) {
+	if (random() < 0.6) {
 		const petals = lambert(flower);
 		for (let i = 0; i < 6; i++) {
 			const petal = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.24, 4), petals);
@@ -604,8 +584,8 @@ function mushroom(colour: string, random: () => number) {
 	return group;
 }
 
-/** A soft round glow, white in the middle, for a sprite: the sun of a comet, the volcano's fire. */
 let glowPicture: THREE.Texture | undefined;
+/** A soft round glow, white in the middle, for a sprite: a comet's head, the volcano's fire. */
 export function glowTexture() {
 	if (glowPicture) return glowPicture;
 	const canvas = document.createElement('canvas');
@@ -618,24 +598,20 @@ export function glowTexture() {
 	gradient.addColorStop(1, 'rgba(255,255,255,0)');
 	context.fillStyle = gradient;
 	context.fillRect(0, 0, 64, 64);
-	glowPicture = new THREE.CanvasTexture(canvas);
-	glowPicture.colorSpace = THREE.SRGBColorSpace;
-	return glowPicture;
+	return (glowPicture = toTexture(canvas));
 }
 
-/** The volcano, as the world's events need it: its crater, and its lava's and fire's materials to brighten. */
-export type Volcano = {
-	object: THREE.Object3D;
-	/** The crater's middle, in the world. */
-	crater: THREE.Vector3;
-	/** Its size in the world: 1 as built. */
-	scale: number;
-	lava: THREE.MeshBasicMaterial;
-	/** The glow over its crater, as big as built. */
-	fire: THREE.Sprite;
-};
-
+/** The volcano's cone as built: half its width at the crater and at its foot, and its height. */
 const VOLCANO = { top: 0.9, bottom: 4.2, height: 4.2 };
+
+/** How hot the volcano is: how strongly its fire glows over the crater, how big it is, and how bright its lava is. */
+type Heat = { opacity: number; size: number; lava: number };
+
+/** The volcano by itself, smouldering. */
+const SMOULDERING: Heat = { opacity: 0.55, size: 3.2, lava: 1 };
+
+/** How long it rests after an eruption, in seconds, before a touch makes it erupt again. */
+const VOLCANO_REST = 8;
 
 /** A stream of lava down the volcano's side, facing the children, from the crater about halfway down. */
 function lavaStream(angle: number, length: number, random: () => number) {
@@ -669,40 +645,88 @@ function lavaStream(angle: number, length: number, random: () => number) {
 	return geometry;
 }
 
-function volcano(colour: string, glow: string, random: () => number): Volcano {
-	const group = new THREE.Group();
-	const { top, bottom, height } = VOLCANO;
-	const cone = new THREE.Mesh(
-		new THREE.CylinderGeometry(top, bottom, height, 12, 1, true),
-		lambert(colour)
-	);
-	cone.position.y = height / 2;
-	group.add(cone);
-	const rim = new THREE.Mesh(new THREE.TorusGeometry(top, 0.13, 5, 12), lambert(colour));
-	rim.rotation.x = Math.PI / 2;
-	rim.position.y = height;
-	group.add(rim);
-	const lava = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
-	for (const [angle, length] of [
-		[-0.35, 0.55],
-		[0.12, 0.38],
-		[0.5, 0.48]
-	])
-		group.add(new THREE.Mesh(lavaStream(angle, length, random), lava));
-	const fire = new THREE.Sprite(
-		new THREE.SpriteMaterial({
-			map: glowTexture(),
-			color: glow,
-			blending: THREE.AdditiveBlending,
-			depthWrite: false,
-			transparent: true,
-			opacity: 0.55
-		})
-	);
-	fire.scale.setScalar(3.2);
-	fire.position.y = height + 0.35;
-	group.add(fire);
-	return { object: group, crater: new THREE.Vector3(0, height, 0), scale: 1, lava, fire };
+/**
+ * The volcano, which owns its heat as a world's mood owns its darkness (mood.ts): an eruption that comes by itself and
+ * the one the children are waking may both be on, so each says how hot under a name of its own, and the hottest shows.
+ */
+export class Volcano {
+	readonly object = new THREE.Group();
+	/** The crater's middle, in the world. */
+	readonly crater = new THREE.Vector3(0, VOLCANO.height, 0);
+	/** Its size in the world: 1 as built. */
+	scale = 1;
+	/** Until when it rests after an eruption, in the world's seconds, so a touch can't keep it erupting. */
+	private rested = 0;
+	private readonly lava = new THREE.MeshBasicMaterial({
+		vertexColors: true,
+		side: THREE.DoubleSide
+	});
+	private readonly fire: THREE.Sprite;
+	private readonly heats = new Map<string, Heat>();
+
+	constructor(colour: string, glow: string, random: () => number) {
+		const { top, bottom, height } = VOLCANO;
+		const cone = new THREE.Mesh(
+			new THREE.CylinderGeometry(top, bottom, height, 12, 1, true),
+			lambert(colour)
+		);
+		cone.position.y = height / 2;
+		const rim = new THREE.Mesh(new THREE.TorusGeometry(top, 0.13, 5, 12), lambert(colour));
+		rim.rotation.x = Math.PI / 2;
+		rim.position.y = height;
+		this.object.add(cone, rim);
+		for (const [angle, length] of [
+			[-0.35, 0.55],
+			[0.12, 0.38],
+			[0.5, 0.48]
+		])
+			this.object.add(new THREE.Mesh(lavaStream(angle, length, random), this.lava));
+		this.fire = new THREE.Sprite(
+			new THREE.SpriteMaterial({
+				map: glowTexture(),
+				color: glow,
+				blending: THREE.AdditiveBlending,
+				depthWrite: false,
+				transparent: true
+			})
+		);
+		this.fire.position.y = height + 0.35;
+		this.object.add(this.fire);
+		this.show();
+	}
+
+	/** Half its cone's width in the world, `down` of the way from its crater (0) to its foot (1). */
+	radius(down: number) {
+		return (VOLCANO.top + (VOLCANO.bottom - VOLCANO.top) * down) * this.scale;
+	}
+
+	/** How hot `name` has it now; with no heat, `name` lets go of it. */
+	heat(name: string, heat?: Heat) {
+		if (heat) this.heats.set(name, heat);
+		else this.heats.delete(name);
+		this.show();
+	}
+
+	/** An eruption is over `now`, in the world's seconds: it rests a while. */
+	rest(now: number) {
+		this.rested = now + VOLCANO_REST;
+	}
+
+	resting(now: number) {
+		return now < this.rested;
+	}
+
+	private show() {
+		const hottest = { ...SMOULDERING };
+		for (const { opacity, size, lava } of this.heats.values()) {
+			hottest.opacity = Math.max(hottest.opacity, opacity);
+			hottest.size = Math.max(hottest.size, size);
+			hottest.lava = Math.max(hottest.lava, lava);
+		}
+		this.fire.material.opacity = Math.min(1, hottest.opacity);
+		this.fire.scale.setScalar(hottest.size);
+		this.lava.color.setScalar(hottest.lava);
+	}
 }
 
 function planet(colours: string[], ring: string | undefined, random: () => number) {
@@ -729,7 +753,9 @@ function planet(colours: string[], ring: string | undefined, random: () => numbe
 				color: ring,
 				side: THREE.DoubleSide,
 				transparent: true,
-				opacity: 0.75
+				opacity: 0.75,
+				// It's flat, so its two sides needn't be drawn one after the other.
+				forceSinglePass: true
 			})
 		);
 		band.rotation.set(Math.PI / 2 - 0.35, 0.3, 0);
@@ -777,7 +803,7 @@ const SWAY: Partial<Record<Prop['kind'], { sway: number; lean: number }>> = {
  * A prop that sways a little all the time, each at its own pace, and leans with a wind, by as much as `lean`
  * (radians) in a gust, so the whole forest bends.
  */
-export type Swaying = {
+type Swaying = {
 	object: THREE.Object3D;
 	sway: number;
 	lean: number;
@@ -786,11 +812,15 @@ export type Swaying = {
 };
 
 /** A planet, floating slowly up and down where it is. */
-export type Floating = { object: THREE.Object3D; y: number; phase: number };
+type Floating = { object: THREE.Object3D; y: number; phase: number };
 
 export type Props = {
 	group: THREE.Group;
+	/** Every prop, as the world describes it and as it stands. */
+	placed: { prop: Prop; object: THREE.Object3D }[];
 	swaying: Swaying[];
+	/** How many times as much as by themselves the props lean in a wind, and sway: more in a storm. */
+	gale: { lean: number; sway: number };
 	floating: Floating[];
 	volcano?: Volcano;
 };
@@ -801,7 +831,7 @@ function build(prop: Prop, random: () => number, life: () => number): THREE.Obje
 		case 'pine':
 			return pine(prop.colour, prop.snow ?? false, random);
 		case 'tree':
-			return tree(prop.colour, prop.trunk ?? '#6b4a2f', random);
+			return tree(prop.colour, prop.trunk, random);
 		case 'palm':
 			return palm(prop.colour, random);
 		case 'bush':
@@ -817,7 +847,7 @@ function build(prop: Prop, random: () => number, life: () => number): THREE.Obje
 		case 'mushroom':
 			return mushroom(prop.colour, random);
 		case 'volcano':
-			return volcano(prop.colour, prop.glow, life);
+			return new Volcano(prop.colour, prop.glow, life);
 		case 'planet':
 			return planet(prop.colours, prop.ring, random);
 		case 'igloo':
@@ -825,11 +855,28 @@ function build(prop: Prop, random: () => number, life: () => number): THREE.Obje
 	}
 }
 
-/** What the camera sees: half the width and half the height of the view at a depth, and the sun in the sky. */
-export type View = {
-	halfWidth: (z: number) => number;
-	halfHeight: (z: number) => number;
-	sun?: SceneConfig['sky']['sun'];
+/**
+ * The paints of the props' plain parts, those of one colour, once they're baked: for solid ones, and for thin ones
+ * seen from both sides. What shines by itself or has colours of its own (lava, a planet, an igloo's dark door) keeps
+ * its own.
+ */
+const propPaints = () =>
+	[THREE.FrontSide, THREE.DoubleSide].map((side) =>
+		lambert('#ffffff', { vertexColors: true, side })
+	);
+
+const plain =
+	(side: THREE.Side) =>
+	({ material }: THREE.Mesh) =>
+		material instanceof THREE.MeshLambertMaterial &&
+		!material.vertexColors &&
+		material.side === side;
+
+/** What the camera sees: how far in front it is, and half the width and half the height of the view at a depth. */
+type Frame = {
+	camera: THREE.Camera;
+	halfWidth(z: number): number;
+	halfHeight(z: number): number;
 };
 
 /**
@@ -839,21 +886,16 @@ export type View = {
 function room(
 	at: THREE.Vector3,
 	reach: number,
-	placed: { x: number; y: number; r: number }[],
-	view: View
+	planets: { x: number; y: number; r: number }[],
+	sun: SceneConfig['sky']['sun'],
+	frame: Frame
 ) {
-	const half = view.halfHeight(at.z);
-	const aspect = view.halfWidth(at.z) / half;
+	const half = frame.halfHeight(at.z);
+	const aspect = frame.halfWidth(at.z) / half;
 	const disc = { x: at.x / half, y: at.y / half, r: reach / half };
-	const others = [...placed];
-	if (view.sun)
-		others.push({
-			x: (view.sun.x * 2 - 1) * aspect,
-			y: 1 - view.sun.y * 2,
-			r: view.sun.size * 2 * 2.5
-		});
+	const glow = { x: (sun.x * 2 - 1) * aspect, y: 1 - sun.y * 2, r: sun.size * 2 * 2.5 };
 	let gap = Infinity;
-	for (const other of others)
+	for (const other of [...planets, glow])
 		gap = Math.min(gap, Math.hypot(disc.x - other.x, disc.y - other.y) - disc.r - other.r - 0.06);
 	return { gap, disc };
 }
@@ -864,30 +906,31 @@ function room(
  * the sun, so none seems to bump into another. The volcano faces the children with its lava. The layout comes
  * from a seeded random, the same each time; how props sway comes from another, so it leaves the layout alone.
  */
-export function props(
-	list: SceneConfig['props'],
-	view: View,
-	water: SceneConfig['water'],
-	space: boolean
-): Props {
-	const { halfWidth } = view;
-	const group = new THREE.Group();
-	const swaying: Swaying[] = [];
-	const floating: Floating[] = [];
+export function props({ props: list = [], water, sky }: SceneConfig, frame: Frame): Props {
+	const halfWidth = (z: number) => frame.halfWidth(z);
+	const made: Props = {
+		group: new THREE.Group(),
+		placed: [],
+		swaying: [],
+		gale: { lean: 1, sway: 1 },
+		floating: []
+	};
 	const planets: { x: number; y: number; r: number }[] = [];
-	let found: Volcano | undefined;
 	const random = mulberry(41);
 	const life = mulberry(43);
-	for (const prop of list ?? []) {
+	const paints = propPaints();
+	for (const prop of list) {
 		for (let i = 0; i < prop.count; i++) {
 			const built = build(prop, random, life);
-			const object = built instanceof THREE.Object3D ? built : built.object;
+			const object = built instanceof Volcano ? built.object : built;
+			// A drawing or two for the graphics, not one for each part.
+			for (const paint of paints) flatten(object, paint, plain(paint.side));
 			let x: number;
 			let z: number;
 			let y = GROUND;
-			if (space || prop.kind === 'planet') {
+			if (prop.kind === 'planet') {
 				// The first place that leaves room, or, if none of a few dozen does, the roomiest.
-				const reach = prop.kind === 'planet' && prop.ring ? 1.95 : 1.05;
+				const reach = prop.ring ? 1.95 : 1.05;
 				let best:
 					{ at: THREE.Vector3; scale: number; gap: number; disc: (typeof planets)[0] } | undefined;
 				for (let attempt = 0; attempt < 40 && !(best && best.gap > 0); attempt++) {
@@ -898,7 +941,7 @@ export function props(
 						depth
 					);
 					const scale = 0.8 + random() * 2.2;
-					const { gap, disc } = room(at, reach * scale, planets, view);
+					const { gap, disc } = room(at, reach * scale, planets, sky.sun, frame);
 					if (!best || gap > best.gap) best = { at, scale, gap, disc };
 				}
 				({ x, y, z } = best!.at);
@@ -906,13 +949,12 @@ export function props(
 				object.scale.setScalar(best!.scale);
 				object.rotation.set(random(), random() * 6, random() * 0.5);
 			} else if ((prop.kind === 'lily' || prop.kind === 'reed') && water) {
-				const lo = Math.min(water.from, water.to);
-				const hi = Math.max(water.from, water.to);
+				const { from, to } = water;
 				const near = prop.kind === 'reed' && random() >= 0.5;
 				z =
 					prop.kind === 'reed'
-						? (near ? hi : lo) + (random() - 0.5) * 0.6
-						: lo + random() * (hi - lo);
+						? (near ? to : from) + (random() - 0.5) * 0.6
+						: from + random() * (to - from);
 				// Reeds on the near bank keep to the sides, out of the way of the creatures in the middle.
 				const r = random();
 				x = near
@@ -933,28 +975,30 @@ export function props(
 				x = (random() * 2 - 1) * halfWidth(z) * 1.1;
 				object.scale.setScalar(0.8 + random() * 0.9);
 			}
-			if (!(space || prop.kind === 'planet')) {
+			if (prop.kind !== 'planet') {
 				const turn = random() * Math.PI * 2;
 				// The volcano turns its lava towards the children.
-				object.rotation.y = prop.kind === 'volcano' ? Math.atan2(-x, 14 - z) : turn;
+				object.rotation.y =
+					prop.kind === 'volcano' ? Math.atan2(-x, frame.camera.position.z - z) : turn;
 			}
 			object.position.set(x, y, z);
-			group.add(object);
+			made.group.add(object);
+			made.placed.push({ prop, object });
 			const sway = SWAY[prop.kind];
 			if (sway) {
 				// Leaning sideways in the world, whichever way it was turned.
 				object.rotation.order = 'ZYX';
-				swaying.push({ object, ...sway, phase: life() * 10, pace: 0.6 + life() * 0.5 });
+				made.swaying.push({ object, ...sway, phase: life() * 10, pace: 0.6 + life() * 0.5 });
 			}
-			if (prop.kind === 'planet') floating.push({ object, y, phase: life() * 10 });
-			if (!(built instanceof THREE.Object3D)) {
+			if (prop.kind === 'planet') made.floating.push({ object, y, phase: life() * 10 });
+			if (built instanceof Volcano) {
 				built.scale = object.scale.x;
 				built.crater.multiplyScalar(built.scale).add(object.position);
-				found ??= built;
+				made.volcano ??= built;
 			}
 		}
 	}
-	return { group, swaying, floating, volcano: found };
+	return made;
 }
 
 /**
@@ -963,11 +1007,15 @@ export function props(
  */
 export function stir(scenery: Props, time: number, wind: number) {
 	const strength = Math.min(1, Math.abs(wind) / 3);
-	for (const { object, sway, lean, phase, pace } of scenery.swaying)
+	const { swaying, gale } = scenery;
+	for (const { object, sway, lean, phase, pace } of swaying)
 		object.rotation.z =
-			sway * Math.sin(time * pace + phase) * (1 + strength * 2.5) -
+			sway * gale.sway * Math.sin(time * pace + phase) * (1 + strength * 2.5) -
 			// Away from the wind, and fluttering in it.
-			Math.sign(wind) * strength * lean * (0.85 + 0.15 * Math.sin(time * pace * 5 + phase));
+			Math.sign(wind) *
+				strength *
+				(lean * gale.lean) *
+				(0.85 + 0.15 * Math.sin(time * pace * 5 + phase));
 	for (const { object, y, phase } of scenery.floating)
 		object.position.y = y + Math.sin(time * 0.22 + phase) * 0.22;
 }

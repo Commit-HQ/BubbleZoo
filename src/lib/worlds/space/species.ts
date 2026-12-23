@@ -4,8 +4,8 @@
 import { blob, circle, line, mirror, poly, spline, tube, type Pt } from '#lib/paper/art.ts';
 import type { LandSpecies } from '../types.ts';
 
-/** The same shape mirrored about the horizontal line y = `axis` (a rocket's upper and lower fins). */
-const flip = (points: Pt[], axis = 280): Pt[] => points.map(([x, y]) => [x, 2 * axis - y]);
+/** The same shape mirrored about the drawing area's middle, y = 280 (a rocket's upper and lower fins). */
+const flip = (points: Pt[]): Pt[] => points.map(([x, y]) => [x, 560 - y]);
 
 /** A point on an ellipse round (cx, cy) with half-axes rx and ry, its long axis turned by `tilt` (y points down). */
 function onEllipse([cx, cy]: Pt, rx: number, ry: number, tilt: number, t: number): Pt {
@@ -32,7 +32,7 @@ function arc(
 }
 
 /** A five-pointed star round (cx, cy), one point up (turned by `turn`): blob() rounds its points. */
-function star(cx: number, cy: number, outer: number, inner: number, turn = 0): Pt[] {
+function star(cx: number, cy: number, outer: number, inner: number, turn: number): Pt[] {
 	return Array.from({ length: 10 }, (_, i) => {
 		const angle = turn - Math.PI / 2 + (i * Math.PI) / 5;
 		const r = i % 2 ? inner : outer;
@@ -160,8 +160,7 @@ const rocket: LandSpecies = {
 	thickness: 0.6,
 	speed: 0.9,
 	zone: [0.1, 0.9],
-	rig: {},
-	motion: { way: 'float', rate: 1, tail: [262, 280], facesRight: true },
+	motion: { way: 'float', rate: 1, tail: [262, 280] },
 	reactions: ['dash', 'spin'],
 	surprise: 'launch'
 };
@@ -258,7 +257,6 @@ const astronaut: LandSpecies = {
 	thickness: 0.65,
 	speed: 0.4,
 	zone: [0.1, 0.8],
-	rig: {},
 	motion: { way: 'float', rate: 1.5, wings: [376, 624] },
 	reactions: ['flip', 'wiggle'],
 	surprise: 'loop'
@@ -354,7 +352,6 @@ const alien: LandSpecies = {
 	thickness: 0.6,
 	speed: 0.5,
 	zone: [0.05, 0.75],
-	rig: {},
 	motion: { way: 'float', rate: 1 },
 	reactions: ['wiggle', 'grow'],
 	surprise: 'dance'
@@ -437,7 +434,6 @@ const ufo: LandSpecies = {
 	thickness: 0.5,
 	speed: 0.7,
 	zone: [0.45, 1],
-	rig: {},
 	motion: { way: 'float', rate: 1 },
 	reactions: ['glow', 'spin'],
 	surprise: 'twirl'
@@ -516,7 +512,6 @@ const ringedPlanet: LandSpecies = {
 	thickness: 0.65,
 	speed: 0.3,
 	zone: [0.25, 1],
-	rig: {},
 	motion: { way: 'float', rate: 0.6 },
 	reactions: ['spin', 'grow'],
 	surprise: 'shine'
@@ -578,8 +573,7 @@ const comet: LandSpecies = {
 	thickness: 0.55,
 	speed: 1,
 	zone: [0.3, 1],
-	rig: {},
-	motion: { way: 'float', rate: 1, tail: [600, 280], wag: 0.45, facesRight: true },
+	motion: { way: 'float', rate: 1, tail: [600, 280], wag: 0.45 },
 	reactions: ['dash', 'spin'],
 	surprise: 'loop'
 };

@@ -73,7 +73,6 @@ export const hr: Messages = {
 		copy: 'Nešto se na ovoj stranici pokvarilo. Obično pomogne vratiti se natrag.',
 		missingTitle: 'Ova je stranica pukla',
 		missingCopy: 'Kao balon od sapunice. Možda je adresa pogrešna ili je stranica premještena.',
-		home: 'Na početnu',
 		app: 'Natrag stvorenjima'
 	},
 	worlds: {

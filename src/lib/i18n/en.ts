@@ -229,7 +229,6 @@ export const en = {
 		copy: 'Something on this page broke. Going back usually helps.',
 		missingTitle: 'This page has popped',
 		missingCopy: 'Like a soap bubble. Maybe the address is wrong, or the page has moved.',
-		home: 'Back to the start',
 		app: 'Back to the creatures'
 	},
 	worlds,

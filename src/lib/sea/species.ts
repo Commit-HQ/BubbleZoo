@@ -1,17 +1,18 @@
 // The sea creatures: their drawings (shapes, lines, eyes), in units of the 1000 × 560 drawing area, and how
 // they move in the sea. The same drawing goes on the colouring sheet (`src/lib/paper/sheet.ts`), into the 3D
-// body's mask (mesh.ts) and into the sample creatures' fake colouring (paint.ts). Their names, on screen and
-// on the sheets, come from the interface copy in `src/lib/i18n`.
+// body's mask (`src/lib/engine/mesh.ts`) and into the sample creatures' fake colouring (`src/lib/engine/paint.ts`).
+// Their names, on screen and on the sheets, come from the interface copy in `src/lib/i18n`.
 
 import { blob, circle, line, mirror, poly, tube, tubeRings, type Pt } from '#lib/paper/art.ts';
 import type { Figure } from '#lib/worlds/types.ts';
 
 export type SpeciesId = 'fish' | 'dolphin' | 'octopus' | 'jellyfish' | 'turtle' | 'seahorse';
 
-export type { Eye } from '#lib/worlds/types.ts';
-
-/** A sea creature: a drawing, with what the sea's engine needs to move it (src/lib/sea/creature.ts). */
-export type Species = Figure & { id: SpeciesId };
+/**
+ * A sea creature: a drawing, with its `rig`, the points or the heights its moving parts turn about (drawing units),
+ * which the sea's engine needs to move it (src/lib/sea/creature.ts).
+ */
+export type Species = Figure & { id: SpeciesId; rig: Record<string, Pt | number> };
 
 // Fish: a chubby little tropical fish with stripes, facing right.
 const fishTail: Pt[] = [

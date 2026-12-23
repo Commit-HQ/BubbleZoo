@@ -4,6 +4,8 @@ import tailwindcss from '@tailwindcss/vite';
 import { execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vitest/config';
+import { locales } from './src/lib/i18n/locales.ts';
+import { localizedPath } from './src/lib/paths.ts';
 
 const { version } = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string };
 
@@ -28,6 +30,11 @@ const { built, release } = commit();
 // a time in base 36, so the service worker can tell the newer of two builds by their names (src/service-worker).
 const stamp = (process.env.BUILD_STAMP ??= Date.now().toString(36));
 
+// Every page in each language: crawling doesn't find the other language, nor the files no page links to.
+const pages = ['/', '/sheets', '/privacy', '/404', '/manifest.webmanifest'].flatMap((page) =>
+	locales.map((locale) => localizedPath(page, locale) as `/${string}`)
+);
+
 export default defineConfig({
 	plugins: [
 		tailwindcss(),
@@ -48,27 +55,16 @@ export default defineConfig({
 			// The app registers the service worker itself, as a classic script, which every browser that has
 			// service workers runs; SvelteKit would register it as a module (src/routes/(app)/+layout.svelte).
 			serviceWorker: { register: false },
-			prerender: {
-				// The other language and the files no page links to, which crawling doesn't find.
-				entries: [
-					'*',
-					'/en',
-					'/en/sheets',
-					'/en/privacy',
-					'/404',
-					'/en/404',
-					'/manifest.webmanifest',
-					'/en/manifest.webmanifest'
-				]
-			},
+			prerender: { entries: pages },
 			csp: {
 				mode: 'hash',
 				// Styles, fonts, scripts, workers, and the manifest fall back to default-src, and SvelteKit adds
 				// hashes for its inline scripts and styles.
 				directives: {
 					'default-src': ['self'],
-					// A creature's outline is drawn from a blob: URL of its SVG (src/lib/sea/mesh.ts), and the porthole
-					// shows the last sheet it caught from one. The camera plays from a stream, which needs no source.
+					// A creature's outline is drawn from a blob: URL of its SVG (src/lib/engine/mesh.ts), and the
+					// porthole shows the last sheet it caught from one. The camera plays from a stream, which needs no
+					// source.
 					'img-src': ['self', 'blob:'],
 					// SvelteKit's route announcer, on pages that run in the browser, has one fixed inline style
 					// attribute. This allows exactly that value, not inline styles in general, and src/csp.test.ts

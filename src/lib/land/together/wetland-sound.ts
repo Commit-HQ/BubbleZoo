@@ -3,10 +3,19 @@
 // into the pond and thunder rolling softly far off. Made from tones and noise like the app's other sounds
 // (src/lib/media/sound.ts), and always played through the world's `hear`, so the grown-up's sound switch holds.
 
-import { audio, pentatonic, speaker, swell, thump } from '#lib/media/sound.ts';
+import {
+	audio,
+	filterOf,
+	follow,
+	pentatonic,
+	SILENT,
+	speaker,
+	swell,
+	thump,
+	voice,
+	type Path
+} from '#lib/media/sound.ts';
 
-/** The frogs' lowest note, step 0 (middle C): their notes are the xylophone's, so they fit with everything. */
-const FROG_BASE = 261.63;
 /** How fast a frog's burr shakes its note, a second: what makes a plain tone a croak. */
 const BURR = 27;
 
@@ -17,20 +26,11 @@ const BURR = 27;
  */
 export function croak(
 	step: number,
-	{ gain = 0.07, when = 0, length }: { gain?: number; when?: number; length?: number } = {}
+	{ gain, when = 0, length }: { gain: number; when?: number; length?: number }
 ) {
 	const output = audio();
 	const start = output.currentTime + when;
-	const frequency = pentatonic(step, FROG_BASE);
-	const long = length !== undefined;
-	const syllables: [number, number][] = long
-		? [[0, Math.max(0.2, length)]]
-		: [
-				[0, 0.1],
-				[0.15, 0.16]
-			];
-	const [lastAt, lastLength] = syllables[syllables.length - 1];
-	const end = start + lastAt + lastLength;
+	const frequency = pentatonic(step);
 	const oscillator = output.createOscillator();
 	oscillator.type = 'triangle';
 	// The burr: a square wave shakes the note's volume many times a second.
@@ -42,42 +42,32 @@ export function croak(
 	const shaken = output.createGain();
 	shaken.gain.value = 0.62;
 	burr.connect(depth).connect(shaken.gain);
-	const filter = output.createBiquadFilter();
-	filter.type = 'lowpass';
-	filter.frequency.value = frequency * 4;
 	const volume = output.createGain();
-	volume.gain.setValueAtTime(0.0001, start);
-	for (const [at, held] of syllables) {
-		const from = start + at;
-		oscillator.frequency.setValueAtTime(frequency * 0.84, from);
-		oscillator.frequency.exponentialRampToValueAtTime(frequency, from + 0.05);
-		volume.gain.setValueAtTime(0.0001, from);
-		volume.gain.exponentialRampToValueAtTime(gain, from + (long ? 0.04 : 0.02));
-		// A sung note holds for a while before it dies away; a croak dies away at once.
-		if (long) volume.gain.setValueAtTime(gain, from + held * 0.55);
-		volume.gain.exponentialRampToValueAtTime(0.0001, from + held);
+	const filter = filterOf({ type: 'lowpass', frequency: frequency * 4 });
+	oscillator.connect(shaken).connect(filter).connect(volume).connect(speaker());
+	/** One syllable, `at` so many seconds: it slides up onto the note and dies away at once, or holds it first. */
+	const syllable = (at: number, loudness: Path) => {
+		follow(oscillator.frequency, start + at, [frequency * 0.84, [0.05, frequency]]);
+		return follow(volume.gain, start + at, loudness);
+	};
+	let end: number;
+	if (length === undefined) {
+		syllable(0, [SILENT, [0.02, gain], [0.1, SILENT]]);
+		end = syllable(0.15, [SILENT, [0.02, gain], [0.16, SILENT]]);
+	} else {
+		const held = Math.max(0.2, length);
+		end = syllable(0, [SILENT, [0.04, gain], [held * 0.55, gain], [held, SILENT]]);
 	}
-	oscillator.connect(shaken).connect(filter).connect(volume).connect(speaker(output));
 	for (const source of [oscillator, burr]) {
 		source.start(start);
 		source.stop(end + 0.05);
 	}
 }
 
-/** Thunder far off: a soft, low roll that swells and dies away, never a crack, `when` seconds from now. */
-export function thunder(gain = 0.08, when = 0) {
-	const output = audio();
-	const start = output.currentTime + when;
-	swell(output, start, 3.8, {
-		type: 'lowpass',
-		from: 230,
-		to: 70,
-		q: 0.6,
-		gain,
-		rise: 0.6,
-		fall: 2.6
-	});
-	thump(output, when + 0.3, { frequency: 55, gain: gain * 0.8, length: 1 });
+/** Thunder far off: a soft, low roll that swells and dies away, never a crack. */
+export function thunder(gain: number, when = 0) {
+	swell(when, 3.8, { type: 'lowpass', from: 230, to: 70, q: 0.6, gain, rise: 0.6, fall: 2.6 });
+	thump(when + 0.3, { frequency: 55, gain: gain * 0.8, length: 1 });
 }
 
 /** How many drops plink into the pond in a downpour, one after another. */
@@ -87,10 +77,9 @@ const PLIPS = 36;
  * A summer downpour, `length` seconds: the hiss of rain everywhere, its drumming on the leaves, and drops
  * plinking into the pond, little high notes here and there.
  */
-export function downpour(length: number, gain = 0.06) {
-	const output = audio();
-	const start = output.currentTime;
-	swell(output, start, length, {
+export function downpour(length: number) {
+	const gain = 0.06;
+	swell(0, length, {
 		type: 'highpass',
 		from: 2600,
 		to: 2000,
@@ -99,26 +88,13 @@ export function downpour(length: number, gain = 0.06) {
 		rise: 2.2,
 		fall: 3.5
 	});
-	swell(output, start, length, {
-		from: 900,
-		to: 650,
-		q: 0.6,
-		gain: gain * 0.5,
-		rise: 2.6,
-		fall: 3.5
-	});
+	swell(0, length, { from: 900, to: 650, q: 0.6, gain: gain * 0.5, rise: 2.6, fall: 3.5 });
 	for (let i = 0; i < PLIPS; i++) {
-		const when = start + 1.5 + Math.random() * (length - 4.5);
-		const frequency = 900 + Math.random() * 900;
-		const oscillator = output.createOscillator();
-		oscillator.frequency.setValueAtTime(frequency, when);
-		oscillator.frequency.exponentialRampToValueAtTime(frequency * 1.7, when + 0.04);
-		const volume = output.createGain();
-		volume.gain.setValueAtTime(0.0001, when);
-		volume.gain.exponentialRampToValueAtTime(gain * 0.4, when + 0.005);
-		volume.gain.exponentialRampToValueAtTime(0.0001, when + 0.06);
-		oscillator.connect(volume).connect(speaker(output));
-		oscillator.start(when);
-		oscillator.stop(when + 0.07);
+		const when = 1.5 + Math.random() * (length - 4.5);
+		const pitch = 900 + Math.random() * 900;
+		voice(when, {
+			pitch: [pitch, [0.04, pitch * 1.7]],
+			loudness: [SILENT, [0.005, gain * 0.4], [0.06, SILENT]]
+		});
 	}
 }

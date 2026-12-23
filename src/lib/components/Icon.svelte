@@ -2,7 +2,6 @@
 	// Stroke icons adapted from Lucide (https://lucide.dev), each joined into one path. Their license notices
 	// (ISC and MIT) are in static/third-party-notices.txt, published with the site.
 	const paths = {
-		arrowLeft: 'M12 19l-7-7 7-7M19 12H5',
 		check: 'M20 6 9 17l-5-5',
 		chevronLeft: 'm15 18-6-6 6-6',
 		chevronRight: 'm9 18 6-6-6-6',

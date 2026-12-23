@@ -113,10 +113,12 @@ src/
     i18n/               Croatian and English copy, for the screens, the worlds, and the sheets
     media/              The camera and the sounds
     paper/              The colouring sheets: layout, markers, homography, scanning, and its worker
+    engine/             What both engines share: the board, what every creature does alike, bodies, and drawing
     land/               The engine of every world but the sea: stage, creatures, scenery, particles
-    sea/                The sea's engine: species, bodies, creatures, water, and the scene
+    sea/                The sea's engine: species, creatures, water, and the scene
     worlds/             Every world as data, and every species by number
     styles/             Tailwind entry, fonts, theme tokens, base styles
+    maths.ts            Small sums that more than one part needs
     paths.ts            Site paths
     project.ts          Project links and absolute URLs
   routes/

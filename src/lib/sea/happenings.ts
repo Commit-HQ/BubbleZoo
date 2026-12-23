@@ -4,55 +4,30 @@
 // the water's colour with distance, as everything in the sea does (water.ts).
 
 import * as THREE from 'three';
+import { blobMesh, free, shapeMesh } from '#lib/engine/cutouts.ts';
+import { near, type View } from '#lib/engine/view.ts';
+import { between } from '#lib/maths.ts';
 import { splash, whaleSong } from '#lib/media/sound.ts';
 import { spline, type Pt } from '#lib/paper/art.ts';
-import {
-	began,
-	due,
-	startSchedule,
-	type HappeningKind,
-	type Schedule
-} from '#lib/worlds/happenings.ts';
+import { Happenings, type Act, type HappeningKind } from '#lib/worlds/happenings.ts';
 import type { Effects } from './fx.ts';
 import { water, waterGlsl } from './water.ts';
-import { between } from '#lib/maths.ts';
 
 const random = Math.random;
 
 /** What a happening needs of the sea it's in. */
-export interface Host {
+export interface Host extends View {
 	readonly scene: THREE.Scene;
-	readonly camera: THREE.PerspectiveCamera;
 	readonly effects: Effects;
+	/** The sea's clock, in seconds. */
+	readonly time: number;
 	halfWidth(z: number): number;
-	/** The screen's size, in the pixels a touch is measured in. */
-	screen(): { width: number; height: number };
+	/** Does something in a while, in the sea's seconds. */
+	later(seconds: number, run: () => void): void;
 	hear(sound: () => void): void;
 }
 
-interface Act {
-	readonly kind: HappeningKind;
-	update(dt: number): boolean;
-	hits(x: number, y: number): boolean;
-	touch(x: number, y: number): void;
-	dispose(): void;
-}
-
 const tmp = new THREE.Vector3();
-
-/** Whether a touch is within `radius` units of a point, or a finger's width of it, whichever is more. */
-function near(host: Host, at: THREE.Vector3, radius: number, x: number, y: number) {
-	const { width, height } = host.screen();
-	tmp.copy(at).project(host.camera);
-	const sx = ((tmp.x + 1) / 2) * width;
-	const sy = ((1 - tmp.y) / 2) * height;
-	const distance = host.camera.position.distanceTo(at);
-	const tan = Math.tan(THREE.MathUtils.degToRad(host.camera.fov / 2));
-	const pixels = height / (2 * distance * tan);
-	return Math.hypot(sx - x, sy - y) < Math.max(56, radius * pixels);
-}
-
-const v2 = ([x, y]: Pt) => new THREE.Vector2(x, y);
 
 // A whale, from the side, facing +x: a big round head, a body that tapers to its tail, and its flukes. Its
 // tail beats up and down as it swims (the vertex shader), and its belly is pale and grooved.
@@ -134,7 +109,6 @@ void main() {
  * blows a stream of bubbles.
  */
 class Whale implements Act {
-	readonly kind = 'whale';
 	private readonly group = new THREE.Group();
 	private readonly fin: THREE.Mesh;
 	private readonly way = random() < 0.5 ? -1 : 1;
@@ -143,7 +117,6 @@ class Whale implements Act {
 	private readonly size = 11;
 	private readonly y = between(-0.5, 1.2);
 	private time = 0;
-	private sang = false;
 	private hello = 0;
 
 	constructor(private readonly host: Host) {
@@ -158,20 +131,15 @@ class Whale implements Act {
 			},
 			side: THREE.DoubleSide
 		});
-		const body = new THREE.Mesh(
-			new THREE.ShapeGeometry(new THREE.Shape(spline(WHALE, true, 8).map(v2))),
-			material
-		);
-		this.fin = new THREE.Mesh(
-			new THREE.ShapeGeometry(new THREE.Shape(spline(FIN, true, 6).map(v2))),
-			material
-		);
+		this.fin = blobMesh(FIN, material);
 		this.fin.position.set(0.18, -0.08, 0.01);
-		this.group.add(body, this.fin);
+		this.group.add(shapeMesh(spline(WHALE, true, 8), material), this.fin);
 		this.group.scale.set(this.size * this.way, this.size, 1);
 		this.from = host.halfWidth(z) + this.size * 0.6;
 		this.group.position.set(-this.way * this.from, this.y, z);
 		host.scene.add(this.group);
+		// It sings once, about when it's in the middle.
+		host.later(this.length * 0.35, () => host.hear(() => whaleSong(0.05)));
 	}
 
 	update(dt: number) {
@@ -182,11 +150,6 @@ class Whale implements Act {
 		this.group.position.y = this.y + Math.sin(this.time * 0.35) * 0.5;
 		this.group.rotation.z = Math.cos(this.time * 0.35) * 0.05 * this.way;
 		this.fin.rotation.z = Math.sin(this.time * 1.4) * 0.25;
-		// It sings once, about when it's in the middle.
-		if (!this.sang && t > 0.35) {
-			this.sang = true;
-			this.host.hear(() => whaleSong(0.05));
-		}
 		return t < 1;
 	}
 
@@ -207,9 +170,7 @@ class Whale implements Act {
 	}
 
 	dispose() {
-		this.group.removeFromParent();
-		(this.fin.material as THREE.Material).dispose();
-		for (const child of this.group.children) (child as THREE.Mesh).geometry.dispose();
+		free(this.group);
 	}
 }
 
@@ -267,7 +228,6 @@ void main() {
  * away from the finger, and gathers again.
  */
 class School implements Act {
-	readonly kind = 'school';
 	private readonly mesh: THREE.InstancedMesh;
 	private readonly fish: {
 		place: THREE.Vector3;
@@ -287,7 +247,15 @@ class School implements Act {
 	private readonly scale = new THREE.Vector3();
 
 	constructor(private readonly host: Host) {
-		const geometry = new THREE.ShapeGeometry(new THREE.Shape(spline(FISH, true, 5).map(v2)));
+		const { geometry, material } = shapeMesh(
+			spline(FISH, true, 5),
+			new THREE.ShaderMaterial({
+				vertexShader: schoolVertex,
+				fragmentShader: schoolFragment,
+				uniforms: { ...water },
+				side: THREE.DoubleSide
+			})
+		);
 		const phases = new Float32Array(SCHOOL);
 		for (let i = 0; i < SCHOOL; i++) {
 			const place = new THREE.Vector3(
@@ -304,21 +272,11 @@ class School implements Act {
 			phases[i] = random() * 6;
 		}
 		geometry.setAttribute('aPhase', new THREE.InstancedBufferAttribute(phases, 1));
-		this.mesh = new THREE.InstancedMesh(
-			geometry,
-			new THREE.ShaderMaterial({
-				vertexShader: schoolVertex,
-				fragmentShader: schoolFragment,
-				uniforms: { ...water },
-				side: THREE.DoubleSide
-			}),
-			SCHOOL
-		);
+		this.mesh = new THREE.InstancedMesh(geometry, material, SCHOOL);
 		this.mesh.frustumCulled = false;
 		this.from = host.halfWidth(this.z) + 3;
 		this.turn.setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.way > 0 ? 0 : Math.PI);
 		host.scene.add(this.mesh);
-		this.update(0);
 	}
 
 	update(dt: number) {
@@ -357,61 +315,18 @@ class School implements Act {
 	}
 
 	dispose() {
-		this.mesh.removeFromParent();
-		this.mesh.geometry.dispose();
-		(this.mesh.material as THREE.Material).dispose();
-		this.mesh.dispose();
+		free(this.mesh);
 	}
 }
 
-/** The sea's happenings: the whale and the school, each when its time comes; and the touches on them. */
-export class Happenings {
-	private readonly schedule: Schedule;
-	private readonly acts: Act[] = [];
-	private time = 0;
-
-	constructor(private readonly host: Host) {
-		this.schedule = startSchedule(['whale', 'school']);
+/** The sea's happenings: the whale and the school of fish, each when its time comes. */
+export class SeaHappenings extends Happenings<Host> {
+	constructor(host: Host) {
+		super(host, ['whale', 'school']);
 	}
 
-	update(dt: number) {
-		this.time += dt;
-		for (const kind of due(this.schedule, this.time)) this.begin(kind);
-		for (let i = this.acts.length - 1; i >= 0; i--)
-			if (!this.acts[i].update(dt)) {
-				this.acts[i].dispose();
-				this.acts.splice(i, 1);
-			}
-	}
-
-	/** Keeps the whale away for `seconds` from now, while the children make something together. */
-	hush(seconds: number) {
-		this.schedule.quiet = Math.max(this.schedule.quiet, this.time + seconds);
-	}
-
-	/** Starts a happening now, for trying it out (`window.sea.happen('whale')`). */
-	start(kind: HappeningKind) {
-		began(this.schedule, kind, this.time);
-		this.begin(kind);
-	}
-
-	private begin(kind: HappeningKind) {
-		if (kind === 'whale') this.acts.push(new Whale(this.host));
-		if (kind === 'school') this.acts.push(new School(this.host));
-	}
-
-	/** A touch on the screen: true when a happening took it. */
-	touch(x: number, y: number) {
-		for (let i = this.acts.length - 1; i >= 0; i--)
-			if (this.acts[i].hits(x, y)) {
-				this.acts[i].touch(x, y);
-				return true;
-			}
-		return false;
-	}
-
-	dispose() {
-		for (const act of this.acts) act.dispose();
-		this.acts.length = 0;
+	protected make(kind: HappeningKind, host: Host) {
+		if (kind === 'whale') return new Whale(host);
+		if (kind === 'school') return new School(host);
 	}
 }

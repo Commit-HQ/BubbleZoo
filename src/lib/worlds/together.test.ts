@@ -26,8 +26,7 @@ function watch(length = 20) {
 			seen.left = length;
 		},
 		update: (dt) => (seen.left -= dt) > 0,
-		hits: () => true,
-		touch: () => {},
+		touch: () => true,
 		dispose: () => (seen.disposed = true)
 	};
 	return { gathering, seen };

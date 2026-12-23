@@ -3,7 +3,7 @@ import type { Pt } from './art.ts';
 import { AR } from './aruco/aruco.js';
 import { apply, homography } from './homography.ts';
 import { extract, findPage, type Frame } from './scan.ts';
-import { ART, artToMm, DICTIONARY, MARKER, MARKER_AT, markerId, NAME, PAGE } from './sheet.ts';
+import { ART, DICTIONARY, MARKER, MARKER_AT, markerId, NAME, PAGE } from './sheet.ts';
 
 // A photo of a sheet, drawn here pixel by pixel: the paper at an angle on a dark table, a little grey as under
 // a lamp, with its four markers, a red patch where a child coloured, and a stroke on the name's line. The camera
@@ -17,7 +17,7 @@ const corners: Pt[] = [
 	[858, 500],
 	[110, 470]
 ];
-const red: Pt = artToMm(500, 280);
+const red: Pt = [ART.x + 500 * ART.mm, ART.y + 280 * ART.mm];
 
 type Paint = [number, number, number];
 
@@ -75,13 +75,15 @@ function photo(hidden?: number): Frame {
 	return { width, height, data };
 }
 
+const known = (speciesIndex: number) => speciesIndex < 6;
+
 const pixel = (frame: Frame, x: number, y: number) => {
 	const i = (Math.round(y) * frame.width + Math.round(x)) * 4;
 	return [frame.data[i], frame.data[i + 1], frame.data[i + 2]];
 };
 
 it('finds a sheet at an angle, knows its species, and sees where its corners are', () => {
-	const found = findPage(photo(), 6)!;
+	const found = findPage(photo(), known)!;
 	expect(found).toBeDefined();
 	expect(found.speciesIndex).toBe(species);
 	expect(found.markers).toBe(4);
@@ -91,7 +93,7 @@ it('finds a sheet at an angle, knows its species, and sees where its corners are
 });
 
 it('still finds it when a hand covers a marker', () => {
-	const found = findPage(photo(3), 6)!;
+	const found = findPage(photo(3), known)!;
 	expect(found.speciesIndex).toBe(species);
 	expect(found.markers).toBe(3);
 	found.quad.forEach(([x, y], i) => {
@@ -101,7 +103,7 @@ it('still finds it when a hand covers a marker', () => {
 
 it('flattens the drawing as if scanned: the paper white, the colouring bright, and the name cut out', () => {
 	const frame = photo();
-	const { picture, name } = extract(frame, findPage(frame, 6)!);
+	const { picture, name } = extract(frame, findPage(frame, known)!);
 	expect([picture.width, picture.height]).toEqual([ART.w, ART.h]);
 	const [r, g, b] = pixel(picture, 500, 280);
 	expect(r).toBeGreaterThan(170);
@@ -121,5 +123,5 @@ it('finds nothing where there’s no sheet', () => {
 	const width = 320;
 	const height = 180;
 	const data = new Uint8ClampedArray(width * height * 4).fill(90);
-	expect(findPage({ width, height, data }, 6)).toBeUndefined();
+	expect(findPage({ width, height, data }, known)).toBeUndefined();
 });

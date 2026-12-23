@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onDestroy, onMount } from 'svelte';
+	import { onDestroy } from 'svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import type { Messages } from '#lib/i18n/index.ts';
 	import {
@@ -12,8 +12,9 @@
 		type Camera,
 		type CameraProblem
 	} from '#lib/media/camera.ts';
-	import { click } from '#lib/media/sound.ts';
-	import { Scanner, type Scanned, type ScanState } from '#lib/paper/scanner.ts';
+	import { click, play } from '#lib/media/sound.ts';
+	import { Scanner, type ScanState } from '#lib/paper/scanner.ts';
+	import type { Drawing } from '#lib/worlds/room.ts';
 
 	// The round window, like a ship's porthole, low in a corner of the sea, where a child shows a coloured sheet.
 	// The camera finds the sheet by itself and outlines it, the ring fills while the sheet is held still, it
@@ -37,14 +38,14 @@
 		/** Something the page says in place of the hint for a while. */
 		notice?: string;
 		/** A sheet was caught: its drawing, and the middle of the window, where the creature flies out from. */
-		onscanned: (scanned: Scanned, at: { x: number; y: number }) => void;
+		onscanned: (scanned: Drawing, at: { x: number; y: number }) => void;
 		/** The device's cameras, once the browser lists them, and the one that's on. */
 		oncameras: (cameras: Camera[], current: string | undefined) => void;
 	} = $props();
 
-	let box = $state<HTMLDivElement>();
-	let video = $state<HTMLVideoElement>();
-	let input = $state<HTMLInputElement>();
+	let box: HTMLDivElement | undefined;
+	let video: HTMLVideoElement | undefined;
+	let input: HTMLInputElement | undefined;
 	let stream: MediaStream | undefined;
 	let mirrored = $state(true);
 	let problem = $state<CameraProblem>();
@@ -52,14 +53,15 @@
 	let flash = $state(false);
 	let aspect = $state(16 / 9);
 	let notFound = $state(false);
-	let opened: string | null | undefined;
+	/** The camera to open; it changes only when another is chosen, not with any other setting. */
+	const chosen = $derived(camera ?? undefined);
 
 	const scanner = new Scanner(
 		(next) => (scan = next),
 		(scanned) => {
 			flash = true;
 			setTimeout(() => (flash = false), 450);
-			if (sounds) click();
+			if (sounds) play(click);
 			const rect = box?.getBoundingClientRect();
 			onscanned(
 				scanned,
@@ -70,14 +72,13 @@
 		}
 	);
 
-	async function start() {
+	async function start(device?: string) {
 		scanner.stop();
 		closeCamera(stream);
 		stream = undefined;
 		problem = undefined;
-		opened = camera;
 		try {
-			stream = await openCamera(camera ?? undefined);
+			stream = await openCamera(device);
 			mirrored = facesUser(stream);
 			oncameras(await listCameras(), cameraOf(stream));
 			if (!video) return;
@@ -94,11 +95,8 @@
 		}
 	}
 
-	onMount(() => void start());
 	// A camera chosen in the settings opens at once.
-	$effect(() => {
-		if (camera !== opened && opened !== undefined) void start();
-	});
+	$effect(() => void start(chosen));
 	onDestroy(() => {
 		scanner.dispose();
 		closeCamera(stream);
@@ -125,19 +123,23 @@
 				: 0
 	);
 	const ring = 2 * Math.PI * 47;
-	const hint = $derived(
-		problem
-			? ''
-			: scan.kind === 'holding'
-				? scan.markers < 2
-					? t.whole
-					: t.hold
-				: scan.kind === 'capturing'
-					? t.snap
-					: scan.kind === 'done' || scan.kind === 'remove'
-						? alive
-						: t.show
-	);
+	/** The words beside the window: what there is to say, or what to do next. */
+	const words = $derived.by(() => {
+		if (notice) return notice;
+		if (notFound) return t.notFound;
+		if (problem) return t.problems[problem];
+		switch (scan.kind) {
+			case 'searching':
+				return t.show;
+			case 'holding':
+				return scan.markers < 2 ? t.whole : t.hold;
+			case 'capturing':
+				return t.snap;
+			case 'done':
+			case 'remove':
+				return alive;
+		}
+	});
 
 	async function upload(event: Event & { currentTarget: HTMLInputElement }) {
 		const file = event.currentTarget.files?.[0];
@@ -234,7 +236,7 @@
 				<button
 					type="button"
 					class="absolute inset-0 grid place-items-center bg-night/85 p-4 text-center text-white"
-					onclick={start}
+					onclick={() => start(chosen)}
 				>
 					<span class="grid justify-items-center gap-1 text-sm font-semibold">
 						<Icon name="camera" class="size-8 text-sun" />{t.start}
@@ -249,6 +251,6 @@
 			: 'text-xl sm:text-2xl'}"
 		aria-live="polite"
 	>
-		{notice ? notice : notFound ? t.notFound : problem ? t.problems[problem] : hint}
+		{words}
 	</p>
 </section>

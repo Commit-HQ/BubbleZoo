@@ -13,11 +13,14 @@
 // frogs hop away, the moon fades, the day comes back, and the pond is as it was.
 
 import * as THREE from 'three';
+import { free } from '#lib/engine/cutouts.ts';
+import { near, onPlane, onScreen } from '#lib/engine/view.ts';
+import { between, clamp, pick, ramp, smooth } from '#lib/maths.ts';
 import { splash } from '#lib/media/sound.ts';
 import type { Gathering } from '#lib/worlds/together.ts';
-import { between, free, glow, near, onPlane, onScreen, smooth, type Host } from '../happenings.ts';
+import { glow, type Host } from '../happenings.ts';
 import { Kind } from '../particles.ts';
-import { GROUND } from '../scenery.ts';
+import { GROUND, PAD } from '../scenery.ts';
 import {
 	frogGeometry,
 	HEIGHT,
@@ -30,7 +33,6 @@ import {
 import { croak } from './wetland-sound.ts';
 
 const random = Math.random;
-const clamp = THREE.MathUtils.clamp;
 
 /** The mood's name for the dusk and the night the choir brings. */
 const MOOD = 'wetland-choir';
@@ -75,8 +77,6 @@ const HOP = 0.7;
 const STAY = 2.5;
 /** While the level falls, a frog hops away this often until there are as few as the level holds. */
 const LEAVE_EVERY = 0.22;
-/** How fast what the gathering shows lets go when its level drops at once, a second. */
-const LET_GO = 0.5;
 /** The least time between two croaks, or two splashes, so many taps at once don't pile up into a noise. */
 const CROAK_GAP = 0.07;
 
@@ -162,8 +162,6 @@ const TINTS = ['#ffffff', '#eaffd6', '#fff6d0', '#e2f4ff', '#f4ffe8'].map(
 /** What the frogs turn towards at night, so they stay easy to see by moonlight. */
 const MOONLIT = new THREE.Color('#9aa8e0');
 
-type Pad = { at: THREE.Vector3 };
-
 type Seat = {
 	/** Where it sits: on a lily pad, in the open water with its feet under, or on the bank. */
 	at: THREE.Vector3;
@@ -213,14 +211,6 @@ function tune(): Cue[] {
 	return cues.sort((a, b) => a.beat - b.beat);
 }
 
-type Moon = {
-	group: THREE.Group;
-	face: THREE.Mesh;
-	halo: THREE.Sprite;
-	shine: THREE.Sprite[];
-	y: number;
-};
-
 type Singing = {
 	time: number;
 	/** The night when it began, which deepens from there. */
@@ -233,7 +223,6 @@ type Singing = {
 	seats: { seat: Seat; bass: boolean }[];
 	joined: number;
 	gone: number;
-	moon: Moon;
 };
 
 const up = new THREE.Vector3(0, 1, 0);
@@ -244,19 +233,80 @@ const turn = new THREE.Quaternion();
 const matrix = new THREE.Matrix4();
 const none = new THREE.Matrix4().makeScale(0, 0, 0);
 
+type Cutouts = THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+
+/** The full moon over the hills with its halo, and its light on the pond. */
+class Moon {
+	private readonly group = new THREE.Group();
+	private readonly disc = new THREE.Group();
+	private readonly face = new THREE.Mesh(
+		moonGeometry(),
+		new THREE.MeshBasicMaterial({
+			vertexColors: true,
+			transparent: true,
+			depthWrite: false,
+			fog: false
+		})
+	);
+	private readonly halo = glow('#fff1c2', MOON.radius * 6);
+	private readonly shine = SHINE.map(() => glow('#ffe9a8', 1));
+	/** How high it stands once it's up. */
+	private top = 0;
+
+	constructor(private readonly host: Host) {
+		this.face.scale.setScalar(MOON.radius);
+		this.halo.position.z = -0.5;
+		this.disc.add(this.halo, this.face);
+		this.group.add(this.disc, ...this.shine);
+		this.group.visible = false;
+		host.scene.add(this.group);
+	}
+
+	/** Takes its place, for the screen as it is now. */
+	rise() {
+		const { host } = this;
+		const { width, height } = host.screen();
+		this.disc.position.copy(onPlane(host, MOON.x * width, MOON.y * height, MOON.z));
+		this.top = this.disc.position.y;
+		this.shine.forEach((sprite, i) => {
+			const { z } = SHINE[i];
+			sprite.position.set((MOON.x * 2 - 1) * host.halfWidth(z), GROUND + 0.09, z);
+		});
+	}
+
+	/** It rises and brightens as night falls, its light shimmers on the water, and it fades at dawn. */
+	show(t: number, time: number) {
+		const on = ramp(t, 0.5, 3.5, FAREWELL, FAREWELL + DAWN * 0.7);
+		this.group.visible = on > 0;
+		this.disc.position.y = this.top - (1 - smooth(t / 4)) * 3;
+		this.face.material.opacity = on;
+		this.halo.material.opacity = on * 0.45;
+		this.shine.forEach((sprite, i) => {
+			const { width } = SHINE[i];
+			sprite.material.opacity = on * (0.75 + 0.25 * Math.sin(time * 2.3 + i * 1.7));
+			sprite.scale.set(width * (1 + 0.15 * Math.sin(time * 1.6 + i * 2.1)), 0.22, 1);
+		});
+	}
+
+	dispose() {
+		free(this.group);
+	}
+}
+
 export class Choir implements Gathering {
 	private readonly frogs: Frog[] = [];
 	private readonly notes: Note[] = [];
-	private readonly bodies: THREE.InstancedMesh;
-	private readonly sacs: THREE.InstancedMesh;
-	private readonly glyphs: THREE.InstancedMesh;
-	private readonly pads: Pad[];
+	private readonly bodies: Cutouts;
+	private readonly sacs: Cutouts;
+	private readonly glyphs: Cutouts;
+	private readonly moon: Moon;
+	/** The pond's lily pads, where a frog's feet go: they never move. */
+	private readonly pads: THREE.Vector3[];
+	/** The pond's far side and its near one. */
 	private readonly water: [number, number];
 	/** The near bank and the far bank, where frogs sit on the grass. */
 	private readonly banks: [number, number];
 	private level = 0;
-	private night = 0;
-	private time = 0;
 	/** Until when no croak, or splash, may sound, and until the next frog may hop away. */
 	private hushed = 0;
 	private splashed = 0;
@@ -264,10 +314,15 @@ export class Choir implements Gathering {
 	private singing: Singing | undefined;
 
 	constructor(private readonly host: Host) {
-		this.water = host.water ?? [-2, 0];
+		this.water = host.water!;
 		this.banks = [this.water[1] + 0.35, this.water[0] - 0.35];
-		this.pads = lilyPads(host);
-		const make = (geometry: THREE.BufferGeometry, count: number) => {
+		this.pads = host.props.placed
+			.filter(({ prop }) => prop.kind === 'lily')
+			.map(({ object: { position, scale } }) =>
+				position.clone().setY(position.y + PAD * scale.y + 0.01)
+			);
+		this.moon = new Moon(host);
+		const make = (geometry: THREE.BufferGeometry, count: number): Cutouts => {
 			const mesh = new THREE.InstancedMesh(
 				geometry,
 				new THREE.MeshBasicMaterial({ vertexColors: true }),
@@ -287,26 +342,32 @@ export class Choir implements Gathering {
 		this.bodies = make(frogGeometry(), MOST);
 		this.sacs = make(sacGeometry(), MOST);
 		this.glyphs = make(noteGeometry(), NOTES);
-		(this.glyphs.material as THREE.MeshBasicMaterial).fog = false;
+		this.glyphs.material.fog = false;
+	}
+
+	/** The frogs that stay, in the order they came: not those hopping away. */
+	private get staying() {
+		return this.frogs.filter((frog) => frog.leaving < 0);
+	}
+
+	/** The frogs that sit there: not those still coming either. */
+	private get seated() {
+		return this.staying.filter((frog) => frog.age >= ARRIVE);
 	}
 
 	gather(dt: number, level: number) {
-		if (this.singing) this.stop();
 		const falling = level < this.level;
-		// It follows the level, but lets go gently when the level drops at once (the other gesture bursting).
-		this.level = level >= this.level ? level : Math.max(level, this.level - dt * LET_GO);
-		level = this.level;
-		if (level <= 0 && !this.frogs.length && !this.notes.length && this.night === 0) return;
-		this.time += dt;
-		this.dusk(level * DUSK);
+		this.level = level;
+		this.host.mood.set(MOOD, { night: level * DUSK });
+		if (level <= 0 && !this.frogs.length && !this.notes.length) return;
 		// As the level falls, the newest frogs hop back into the pond first, until as many stay as it holds.
 		this.parting -= dt;
 		if ((falling || level <= 0) && this.parting <= 0) {
-			const staying = this.frogs.filter((f) => f.leaving < 0);
+			const { staying } = this;
 			const holds = Math.ceil(Math.min(1, level / FULL_AT) * GATHERED);
-			const frog = staying.reverse().find((f) => f.age > STAY);
+			const frog = staying.findLast((f) => f.age > STAY);
 			if (staying.length > holds && frog) {
-				this.away(frog);
+				frog.leaving = 0;
 				this.parting = LEAVE_EVERY;
 			}
 		}
@@ -314,8 +375,7 @@ export class Choir implements Gathering {
 	}
 
 	touched(x: number, y: number) {
-		if (this.singing) return;
-		const staying = this.frogs.filter((f) => f.leaving < 0);
+		const { staying } = this;
 		const seat = this.seat(x, y);
 		const nearest = this.nearest(x, y, staying);
 		// A tap right by a frog, or with no room left, makes that frog croak again; when the pond is full, the
@@ -326,36 +386,35 @@ export class Choir implements Gathering {
 			return;
 		}
 		if (!seat) return;
-		if (staying.length >= GATHERED) this.away(staying[0]);
+		if (staying.length >= GATHERED) staying[0].leaving = 0;
 		this.add(seat, FROG * between(0.9, 1.1));
 	}
 
 	burst() {
 		this.singing = {
 			time: 0,
-			dusk: this.night,
+			dusk: this.level * DUSK,
 			cues: tune(),
 			heard: 0,
 			seen: 0,
 			seats: this.choirSeats(),
 			joined: 0,
-			gone: 0,
-			moon: this.rise()
+			gone: 0
 		};
+		this.moon.rise();
 	}
 
 	update(dt: number) {
-		const singing = this.singing;
-		if (!singing) return false;
-		this.time += dt;
+		const singing = this.singing!;
 		singing.time += dt;
 		const t = singing.time;
 		// Night falls and holds while they sing; the day comes back as they go.
-		this.dusk(
-			t < FAREWELL
-				? THREE.MathUtils.lerp(singing.dusk, NIGHT, smooth(t / NIGHTFALL))
-				: NIGHT * (1 - smooth((t - FAREWELL) / DAWN))
-		);
+		this.host.mood.set(MOOD, {
+			night:
+				t < FAREWELL
+					? THREE.MathUtils.lerp(singing.dusk, NIGHT, smooth(t / NIGHTFALL))
+					: NIGHT * (1 - smooth((t - FAREWELL) / DAWN))
+		});
 		// More frogs come, one after another, before the song.
 		while (singing.joined < singing.seats.length && t >= JOIN.from + singing.joined * JOIN.every) {
 			const { seat, bass } = singing.seats[singing.joined++];
@@ -364,77 +423,48 @@ export class Choir implements Gathering {
 		this.play(singing);
 		// After the song they hop back into the pond, one by one along it, from the left.
 		while (t >= FAREWELL + singing.gone * AWAY_EVERY) {
-			const frog = this.frogs
-				.filter((f) => f.leaving < 0)
-				.reduce<Frog | undefined>((a, f) => (!a || f.at.x < a.at.x ? f : a), undefined);
+			const [frog] = this.staying.sort((a, b) => a.at.x - b.at.x);
 			if (!frog) break;
-			this.away(frog);
+			frog.leaving = 0;
 			singing.gone++;
 		}
-		this.shine(singing.moon, t);
+		this.moon.show(t, this.host.time);
 		this.animate(dt);
 		if (t < END || this.frogs.length || this.notes.length) return true;
-		this.stop();
-		this.dusk(0);
+		this.singing = undefined;
 		return false;
 	}
 
-	/** The song is over, or cut short: the moon goes, and any frogs still there hop away as the dusk lifts. */
-	private stop() {
-		const singing = this.singing;
-		if (!singing) return;
-		free(singing.moon.group);
-		for (const shine of singing.moon.shine) free(shine);
-		this.singing = undefined;
-		for (const frog of this.frogs) this.away(frog);
-		this.level = this.night / DUSK;
-	}
-
-	hits(x: number, y: number) {
-		return Boolean(this.singing && this.touchable(x, y));
-	}
-
-	/** A frog touched while they sing sings a solo, an octave up, with a big puff and a hop. */
+	/** A touch: true when it's on a frog, which sings a solo, an octave up, with a big puff and a hop. */
 	touch(x: number, y: number) {
 		const frog = this.touchable(x, y);
-		if (!frog || this.time < frog.solo) return;
-		frog.solo = this.time + SOLO_REST;
+		if (!frog) return false;
+		if (this.host.time < frog.solo) return true;
+		frog.solo = this.host.time + SOLO_REST;
 		this.sing(frog, SOLO.puff, SOLO.hold);
 		frog.hop = BOUNCE;
 		this.host.hear(() => croak(frog.voice + 5, { gain: 0.1, length: SOLO.length }));
 		this.emit(frog, frog.voice);
 		this.host.particles.burst(
 			Kind.Sparkle,
-			this.mouth(frog, new THREE.Vector3()),
+			this.mouth(frog),
 			['#fff6b0', NOTE_COLOURS[frog.voice].getStyle()],
 			8,
 			{ size: 0.3, speed: 1.3 }
 		);
+		return true;
 	}
 
 	dispose() {
-		this.stop();
-		for (const mesh of [this.bodies, this.sacs, this.glyphs]) {
-			mesh.dispose();
-			free(mesh);
-		}
-		this.host.mood.clear(MOOD);
+		for (const mesh of [this.bodies, this.sacs, this.glyphs]) free(mesh);
+		this.moon.dispose();
 	}
 
-	/** How dark it is: the dusk as the group gathers, the night they sing in. */
-	private dusk(night: number) {
-		if (Math.abs(night - this.night) < 1e-4) return;
-		this.night = night <= 1e-3 ? 0 : night;
-		if (this.night) this.host.mood.set(MOOD, { night: this.night });
-		else this.host.mood.clear(MOOD);
-	}
-
-	/** The frog a touch is on, if any, among those that sit and sing. */
+	/** The frog a touch is on, if any. */
 	private touchable(x: number, y: number) {
 		let best: Frog | undefined;
 		let distance = Infinity;
-		for (const frog of this.frogs) {
-			if (frog.leaving >= 0 || frog.age < ARRIVE) continue;
+		for (const frog of this.seated) {
 			const middle = spot.copy(frog.at).addScaledVector(up, HEIGHT * 0.5 * frog.size);
 			if (!near(this.host, middle, 0.5 * frog.size, x, y)) continue;
 			const on = onScreen(this.host, middle);
@@ -461,17 +491,18 @@ export class Choir implements Gathering {
 	/** Whether a frog could sit at a place: on the screen, and with room from the frogs there. */
 	private roomy(at: THREE.Vector3, others: THREE.Vector3[] = []) {
 		if (Math.abs(at.x) > this.host.halfWidth(at.z) * VIEW) return false;
-		for (const frog of this.frogs)
-			if (frog.leaving < 0 && Math.hypot(frog.at.x - at.x, frog.at.z - at.z) < GAP) return false;
-		return others.every((other) => Math.hypot(other.x - at.x, other.z - at.z) >= GAP);
+		const apart = (other: THREE.Vector3) => Math.hypot(other.x - at.x, other.z - at.z) >= GAP;
+		return this.staying.every((frog) => apart(frog.at)) && others.every(apart);
 	}
 
-	private onPad(pad: Pad): Seat {
-		const side = pad.at.x > 0 ? -1 : 1;
-		return {
-			at: pad.at.clone(),
-			from: new THREE.Vector3(pad.at.x + side * 0.8, GROUND - 0.4, pad.at.z)
-		};
+	/** Where a frog at a place would be on the screen. */
+	private seen(at: THREE.Vector3) {
+		return onScreen(this.host, spot.copy(at).addScaledVector(up, 0.3 * FROG));
+	}
+
+	private onPad(at: THREE.Vector3): Seat {
+		const side = at.x > 0 ? -1 : 1;
+		return { at, from: new THREE.Vector3(at.x + side * 0.8, GROUND - 0.4, at.z) };
 	}
 
 	/** A place on the near bank or the far one, `across` the view (−1 at the left, 1 at the right). */
@@ -496,7 +527,7 @@ export class Choir implements Gathering {
 		let least = Infinity;
 		const consider = (seat: Seat, pull = 1) => {
 			if (!this.roomy(seat.at)) return;
-			const on = onScreen(host, spot.copy(seat.at).addScaledVector(up, 0.3 * FROG));
+			const on = this.seen(seat.at);
 			const distance = Math.hypot(on.x - x, on.y - y) * pull;
 			if (distance < least) {
 				best = seat;
@@ -504,9 +535,9 @@ export class Choir implements Gathering {
 			}
 		};
 		for (const pad of this.pads) consider(this.onPad(pad), PAD_PULL);
-		const hit = host.worldAt(x, y);
+		const hit = host.groundAt(x, y);
 		const [from, to] = this.water;
-		if (Math.abs(hit.y - GROUND) < 0.2 && hit.z > from + 0.3 && hit.z < to - 0.3)
+		if (hit && hit.z > from + 0.3 && hit.z < to - 0.3)
 			consider({
 				at: new THREE.Vector3(hit.x, GROUND - 0.1, hit.z),
 				from: new THREE.Vector3(hit.x, GROUND - 0.5, hit.z)
@@ -523,8 +554,6 @@ export class Choir implements Gathering {
 	private choirSeats() {
 		const picked: { seat: Seat; bass: boolean }[] = [];
 		const taken = () => picked.map((p) => p.seat.at);
-		const centre = (at: THREE.Vector3) =>
-			onScreen(this.host, spot.copy(at).addScaledVector(up, 0.3 * FROG));
 		for (const across of [-BULLFROGS_AT, BULLFROGS_AT])
 			for (const shift of [0, 1, -1, 2, -2]) {
 				const seat = this.onBank(this.banks[0], across, shift);
@@ -536,19 +565,16 @@ export class Choir implements Gathering {
 		const options: { seat: Seat; on: { x: number; y: number }; pull: number }[] = [];
 		for (const pad of this.pads) {
 			const seat = this.onPad(pad);
-			options.push({ seat, on: centre(seat.at), pull: 1 / PAD_PULL });
+			options.push({ seat, on: this.seen(seat.at), pull: 1 / PAD_PULL });
 		}
 		for (const bank of this.banks)
 			for (let i = 0; i <= 16; i++) {
 				const seat = this.onBank(bank, -1 + i / 8);
-				options.push({ seat, on: centre(seat.at), pull: 1 });
+				options.push({ seat, on: this.seen(seat.at), pull: 1 });
 			}
-		const spots = [
-			...this.frogs.filter((f) => f.leaving < 0).map((f) => centre(f.at)),
-			...picked.map((p) => centre(p.seat.at))
-		];
-		const staying = this.frogs.filter((f) => f.leaving < 0).length;
-		while (staying + picked.length < CHOIR) {
+		const { staying } = this;
+		const spots = [...staying.map((frog) => frog.at), ...taken()].map((at) => this.seen(at));
+		while (staying.length + picked.length < CHOIR) {
 			let best: (typeof options)[number] | undefined;
 			let most = -1;
 			for (const option of options) {
@@ -582,7 +608,7 @@ export class Choir implements Gathering {
 			size,
 			voice: Math.round(clamp(on.x / width, 0, 1) * (VOICES - 1)),
 			bass,
-			tint: TINTS[Math.floor(random() * TINTS.length)],
+			tint: pick(TINTS),
 			age: 0,
 			leaving: -1,
 			sang: 9,
@@ -596,11 +622,6 @@ export class Choir implements Gathering {
 		this.ripple(seat.from, true);
 	}
 
-	/** A frog hops back into the pond. */
-	private away(frog: Frog) {
-		if (frog.leaving < 0) frog.leaving = 0;
-	}
-
 	/** A ring on the water where a frog leaves it, or goes back in, with a little splash. */
 	private ripple(at: THREE.Vector3, out: boolean) {
 		const { particles } = this.host;
@@ -612,8 +633,8 @@ export class Choir implements Gathering {
 			gravity: 6,
 			life: 0.6
 		});
-		if (this.time < this.splashed) return;
-		this.splashed = this.time + CROAK_GAP;
+		if (this.host.time < this.splashed) return;
+		this.splashed = this.host.time + CROAK_GAP;
 		this.host.hear(() => splash(out, out ? 0.03 : 0.04));
 	}
 
@@ -621,8 +642,8 @@ export class Choir implements Gathering {
 	private ribbit(frog: Frog) {
 		this.sing(frog, 1, 0.22);
 		this.emit(frog, frog.voice);
-		if (this.time < this.hushed) return;
-		this.hushed = this.time + CROAK_GAP;
+		if (this.host.time < this.hushed) return;
+		this.hushed = this.host.time + CROAK_GAP;
 		this.host.hear(() => croak(frog.voice, { gain: 0.07 }));
 	}
 
@@ -634,14 +655,14 @@ export class Choir implements Gathering {
 	}
 
 	/** Where a frog's mouth is now. */
-	private mouth(frog: Frog, out: THREE.Vector3) {
-		return out.copy(frog.at).addScaledVector(up, MOUTH * frog.size);
+	private mouth(frog: Frog) {
+		return frog.at.clone().addScaledVector(up, MOUTH * frog.size);
 	}
 
 	/** A note, ♪, floats up from a frog, in its step's colour. */
 	private emit(frog: Frog, step: number) {
 		if (this.notes.length >= NOTES) this.notes.shift();
-		const at = this.mouth(frog, new THREE.Vector3());
+		const at = this.mouth(frog);
 		at.x += (random() - 0.5) * 0.3 * frog.size;
 		at.y += 0.2 * frog.size;
 		at.z += 0.1;
@@ -664,7 +685,7 @@ export class Choir implements Gathering {
 		}
 		while (singing.seen < cues.length && at(cues[singing.seen]) <= singing.time) {
 			const cue = cues[singing.seen++];
-			const singers = this.frogs.filter((f) => f.leaving < 0 && f.age >= ARRIVE);
+			const singers = this.seated;
 			if (cue.kind === 'count' || cue.kind === 'bass') {
 				for (const frog of singers) if (frog.bass) this.sing(frog, 1.15, BEAT * 0.45);
 			} else if (cue.kind === 'note') {
@@ -680,10 +701,10 @@ export class Choir implements Gathering {
 			} else {
 				for (const frog of singers) {
 					this.sing(frog, 1.15, cue.beats * BEAT * 0.8);
-					this.emit(frog, CHORD[Math.floor(random() * CHORD.length)]);
+					this.emit(frog, pick(CHORD));
 					this.host.particles.burst(
 						Kind.Sparkle,
-						this.mouth(frog, new THREE.Vector3()),
+						this.mouth(frog),
 						['#fff6b0', '#ffd6f0', '#c8f7ff'],
 						3,
 						{ size: 0.28, speed: 1.1 }
@@ -691,50 +712,6 @@ export class Choir implements Gathering {
 				}
 			}
 		}
-	}
-
-	/** The moon, rising over the hills, and its light on the pond. */
-	private rise(): Moon {
-		const { host } = this;
-		const { width, height } = host.screen();
-		const at = onPlane(host, MOON.x * width, MOON.y * height, MOON.z);
-		const group = new THREE.Group();
-		const face = new THREE.Mesh(
-			moonGeometry(),
-			new THREE.MeshBasicMaterial({
-				vertexColors: true,
-				transparent: true,
-				opacity: 0,
-				depthWrite: false,
-				fog: false
-			})
-		);
-		face.scale.setScalar(MOON.radius);
-		const halo = glow('#fff1c2', MOON.radius * 6, 0);
-		halo.position.z = -0.5;
-		group.add(halo, face);
-		group.position.copy(at);
-		host.scene.add(group);
-		const shine = SHINE.map(({ z }) => {
-			const sprite = glow('#ffe9a8', 1, 0);
-			sprite.position.set((MOON.x * 2 - 1) * host.halfWidth(z), GROUND + 0.09, z);
-			host.scene.add(sprite);
-			return sprite;
-		});
-		return { group, face, halo, shine, y: at.y };
-	}
-
-	/** The moon rises and brightens as night falls, its light shimmers on the water, and it fades at dawn. */
-	private shine(moon: Moon, t: number) {
-		const on = smooth((t - 0.5) / 3) * (1 - smooth((t - FAREWELL) / (DAWN * 0.7)));
-		moon.group.position.y = moon.y - (1 - smooth(t / 4)) * 3;
-		(moon.face.material as THREE.MeshBasicMaterial).opacity = on;
-		moon.halo.material.opacity = on * 0.45;
-		moon.shine.forEach((sprite, i) => {
-			const { width } = SHINE[i];
-			sprite.material.opacity = on * (0.75 + 0.25 * Math.sin(this.time * 2.3 + i * 1.7));
-			sprite.scale.set(width * (1 + 0.15 * Math.sin(this.time * 1.6 + i * 2.1)), 0.22, 1);
-		});
 	}
 
 	/** Moves the frogs and the notes on, and shows them. */
@@ -783,7 +760,7 @@ export class Choir implements Gathering {
 			let puff =
 				s < 0.06 ? s / 0.06 : s < 0.06 + frog.hold ? 1 : Math.exp(-(s - 0.06 - frog.hold) / 0.16);
 			puff = puff < 0.02 ? 0 : puff * frog.strength * (1 + 0.05 * Math.sin(s * 34));
-			const breath = 0.02 * Math.sin(this.time * 2.4 + frog.phase);
+			const breath = 0.02 * Math.sin(this.host.time * 2.4 + frog.phase);
 			const size = frog.size * grow;
 			stretch.set(
 				size * (1 + squash * 0.5 + puff * 0.03),
@@ -832,8 +809,8 @@ export class Choir implements Gathering {
 		}
 		// By moonlight the frogs turn a little blue, as everything does, but stay easy to see.
 		const night = this.host.mood.night;
-		(bodies.material as THREE.MeshBasicMaterial).color.setScalar(1).lerp(MOONLIT, night * 0.75);
-		(sacs.material as THREE.MeshBasicMaterial).color.setScalar(1).lerp(MOONLIT, night * 0.4);
+		bodies.material.color.setScalar(1).lerp(MOONLIT, night * 0.75);
+		sacs.material.color.setScalar(1).lerp(MOONLIT, night * 0.4);
 	}
 }
 
@@ -853,22 +830,4 @@ function voice(cue: Cue, when: number) {
 			for (const step of [BASS[0], ...CHORD])
 				croak(step, { gain: 0.04, when, length: cue.beats * BEAT * 1.3 });
 	}
-}
-
-/** The pond's lily pads, read from the scenery (and never moved): a frog may sit on any free one. */
-function lilyPads(host: Host): Pad[] {
-	const pads: Pad[] = [];
-	for (const prop of host.props.group.children) {
-		const pad = prop.children[0];
-		if (!(pad instanceof THREE.Mesh) || !(pad.geometry instanceof THREE.CircleGeometry)) continue;
-		const scale = prop.scale.x;
-		pads.push({
-			at: new THREE.Vector3(
-				prop.position.x,
-				prop.position.y + pad.position.y * scale + 0.01,
-				prop.position.z
-			)
-		});
-	}
-	return pads;
 }

@@ -5,13 +5,17 @@
 // caps' white dots.
 
 import * as THREE from 'three';
-import { baked, between, onScreen, part, smooth, type Host } from '../happenings.ts';
+import { bake, free, part } from '#lib/engine/cutouts.ts';
+import { onScreen } from '#lib/engine/view.ts';
+import { between, clamp, smooth } from '#lib/maths.ts';
+import { DEPTH } from '../critter.ts';
+import type { Host } from '../happenings.ts';
 import { Kind } from '../particles.ts';
 import { GROUND } from '../scenery.ts';
 import { plop } from './forest-sounds.ts';
 
 /** How many mushrooms come up, and how far apart they keep at least. */
-export const MUSHROOMS = 14;
+const MUSHROOMS = 14;
 const APART = 1.1;
 /** Seconds between one popping up and the next. */
 const EVERY = 0.22;
@@ -20,7 +24,7 @@ const STAY = 20;
 const SHRINK = 0.7;
 /** Their colours: a fly agaric's red, orange, a rusty brown and a rosy red. */
 const CAPS = ['#e0483a', '#e8873a', '#c9663a', '#d9455f'];
-/** The notes the pops play, one after another, as steps of the scale: up a run, and down again. */
+/** The notes the pops play, one after another, as steps of the scale: up a run, and down again, one for each. */
 const NOTES = [5, 6, 7, 8, 9, 10, 11, 12, 11, 10, 9, 8, 7, 6];
 
 type Mushroom = {
@@ -51,7 +55,7 @@ function stemShape() {
 			)
 		);
 	}
-	return baked(parts);
+	return bake(parts);
 }
 
 /** The cap: a low dome over the stem. */
@@ -71,7 +75,6 @@ export class Mushrooms {
 	private readonly matrix = new THREE.Matrix4();
 	private readonly turn = new THREE.Quaternion();
 	private readonly scale = new THREE.Vector3();
-	private note = 0;
 
 	constructor(private readonly host: Host) {
 		this.stems = new THREE.InstancedMesh(
@@ -83,15 +86,18 @@ export class Mushrooms {
 		const colour = new THREE.Color();
 		for (let i = 0; i < MUSHROOMS; i++) this.caps.setColorAt(i, colour.set(CAPS[i % CAPS.length]));
 		for (const mesh of [this.stems, this.caps]) {
-			mesh.count = 0;
 			mesh.frustumCulled = false;
-			mesh.visible = false;
 			host.scene.add(mesh);
 		}
+		this.show();
 	}
 
-	get growing() {
-		return this.mushrooms.length > 0;
+	/** Draws as many as there are. */
+	private show() {
+		for (const mesh of [this.stems, this.caps]) {
+			mesh.count = this.mushrooms.length;
+			mesh.visible = mesh.count > 0;
+		}
 	}
 
 	/**
@@ -100,20 +106,17 @@ export class Mushrooms {
 	 */
 	sprout() {
 		this.mushrooms.length = 0;
-		this.note = 0;
 		const { width, height } = this.host.screen();
 		const spots: THREE.Vector3[] = [];
-		const free = (at: THREE.Vector3) => {
+		const fits = (at: THREE.Vector3) => {
 			const half = this.host.halfWidth(at.z) * 0.85;
-			if (Math.abs(at.x) > half || at.z < -5.5 || at.z > 2.5) return false;
+			if (Math.abs(at.x) > half || at.z < DEPTH[0] || at.z > DEPTH[1]) return false;
 			if (spots.some((s) => s.distanceTo(at) < APART)) return false;
 			const seen = onScreen(this.host, at);
 			if (seen.x < width * 0.2 && seen.y > height * 0.68) return false;
 			return seen.y < height * 0.97;
 		};
-		const walkers = this.host.critters.filter(
-			(c) => c.mode === 'live' && (c.way === 'walk' || c.way === 'hop' || c.way === 'paddle')
-		);
+		const walkers = this.host.creatures.filter((c) => c.mode === 'live' && !c.airborne);
 		for (const critter of walkers)
 			for (let k = 0; k < 2 && spots.length < MUSHROOMS; k++)
 				for (let attempt = 0; attempt < 8; attempt++) {
@@ -124,7 +127,7 @@ export class Mushrooms {
 						GROUND,
 						critter.position.z + Math.sin(angle) * r * 0.6
 					);
-					if (free(at)) {
+					if (fits(at)) {
 						spots.push(at);
 						break;
 					}
@@ -132,7 +135,7 @@ export class Mushrooms {
 		for (let attempt = 0; attempt < 200 && spots.length < MUSHROOMS; attempt++) {
 			const z = between(-5, 2.2);
 			const at = new THREE.Vector3(between(-1, 1) * this.host.halfWidth(z) * 0.8, GROUND, z);
-			if (free(at)) spots.push(at);
+			if (fits(at)) spots.push(at);
 		}
 		// They pop up from one side of the clearing to the other, so the notes run along it.
 		spots.sort((a, b) => a.x - b.x);
@@ -147,13 +150,12 @@ export class Mushrooms {
 				stay: STAY + between(-2, 3) + i * 0.15,
 				popped: false
 			});
-		this.stems.count = this.caps.count = this.mushrooms.length;
-		this.stems.visible = this.caps.visible = this.mushrooms.length > 0;
+		this.show();
 	}
 
-	/** Moves them on: false once they've all gone back into the ground. */
+	/** Moves them on, until they've all gone back into the ground. */
 	update(dt: number) {
-		if (!this.mushrooms.length) return false;
+		if (!this.mushrooms.length) return;
 		let left = 0;
 		for (const [i, m] of this.mushrooms.entries()) {
 			m.age += dt;
@@ -163,7 +165,7 @@ export class Mushrooms {
 			if (up > 0) {
 				if (!m.popped) {
 					m.popped = true;
-					this.pop(m);
+					this.pop(m, NOTES[i]);
 				}
 				tall = spring(up);
 				// Squashed wide as it springs up, thin as it stretches past its height.
@@ -178,9 +180,9 @@ export class Mushrooms {
 			} else left++;
 			this.turn.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, m.turn);
 			this.scale.set(
-				Math.max(0.001, m.size * wide * Math.max(0.05, Math.min(1, tall * 3))),
+				Math.max(0.001, m.size * wide * clamp(tall * 3, 0.05, 1)),
 				Math.max(0.001, m.size * tall),
-				Math.max(0.001, m.size * wide * Math.max(0.05, Math.min(1, tall * 3)))
+				Math.max(0.001, m.size * wide * clamp(tall * 3, 0.05, 1))
 			);
 			this.matrix.compose(m.at, this.turn, this.scale);
 			this.stems.setMatrixAt(i, this.matrix);
@@ -188,12 +190,13 @@ export class Mushrooms {
 		}
 		this.stems.instanceMatrix.needsUpdate = true;
 		this.caps.instanceMatrix.needsUpdate = true;
-		if (!left) this.clear();
-		return left > 0;
+		if (left) return;
+		this.mushrooms.length = 0;
+		this.show();
 	}
 
 	/** One pops up: a puff of earth, a sparkle or two, and its note. */
-	private pop(m: Mushroom) {
+	private pop(m: Mushroom, note: number) {
 		const { particles } = this.host;
 		const at = m.at.clone().setY(GROUND + 0.15);
 		particles.burst(Kind.Puff, at, ['#c9b28a', '#a88f68'], 4, {
@@ -206,23 +209,11 @@ export class Mushrooms {
 			speed: 1.4,
 			life: 0.9
 		});
-		const step = NOTES[this.note++ % NOTES.length];
-		this.host.hear(() => plop(step));
-	}
-
-	clear() {
-		this.mushrooms.length = 0;
-		this.stems.count = this.caps.count = 0;
-		this.stems.visible = this.caps.visible = false;
+		this.host.hear(() => plop(note));
 	}
 
 	dispose() {
-		this.clear();
-		for (const mesh of [this.stems, this.caps]) {
-			mesh.geometry.dispose();
-			(mesh.material as THREE.Material).dispose();
-			mesh.dispose();
-			mesh.removeFromParent();
-		}
+		free(this.stems);
+		free(this.caps);
 	}
 }

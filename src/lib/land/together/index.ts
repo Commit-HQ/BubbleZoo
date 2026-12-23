@@ -3,12 +3,12 @@
 // file of its own here, loaded with the world, so a world brings only its own.
 
 import type { Gathering, Gesture } from '#lib/worlds/together.ts';
+import type { LandWorld } from '#lib/worlds/types.ts';
 import type { Host } from '../happenings.ts';
-import { quiet } from './quiet.ts';
 
 type Maker = (host: Host) => Record<Gesture, Gathering>;
 
-const WORLDS: Record<string, () => Promise<{ gatherings: Maker }>> = {
+const WORLDS: Record<LandWorld['id'], () => Promise<{ gatherings: Maker }>> = {
 	winter: () => import('./winter.ts'),
 	wetland: () => import('./wetland.ts'),
 	space: () => import('./space.ts'),
@@ -16,18 +16,18 @@ const WORLDS: Record<string, () => Promise<{ gatherings: Maker }>> = {
 	dinosaurs: () => import('./dinosaurs.ts')
 };
 
-/** Gatherings that show nothing, until a world's own are loaded. */
-export function quietly(): Record<Gesture, Gathering> {
-	return { drag: quiet(), tap: quiet() };
-}
+/** A gathering that shows nothing, and bursts into nothing. */
+const quiet: Gathering = { gather() {}, burst() {}, update: () => false, dispose() {} };
 
-/** A land world's gatherings, made as it opens; quiet ones if they can't be loaded, so the world still opens. */
-export async function gatherings(host: Host): Promise<Record<Gesture, Gathering>> {
+/** Gatherings that show nothing, until a world's own are loaded. */
+export const quietly = (): Record<Gesture, Gathering> => ({ drag: quiet, tap: quiet });
+
+/** What makes a land world's gatherings; quiet ones if it can't be loaded, so the world still opens. */
+export async function gatherings(world: LandWorld['id']): Promise<Maker> {
 	try {
-		const load = WORLDS[host.world.id];
-		return load ? (await load()).gatherings(host) : quietly();
+		return (await WORLDS[world]()).gatherings;
 	} catch (error) {
 		if (import.meta.env.DEV) console.error(error);
-		return quietly();
+		return quietly;
 	}
 }

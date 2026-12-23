@@ -7,40 +7,25 @@
 // back after. A deep, soft rumble, never a bang. Then the stones sink into the sand and all is as it was.
 
 import * as THREE from 'three';
+import { bake, blobMesh, discMesh, free, painter } from '#lib/engine/cutouts.ts';
+import { near } from '#lib/engine/view.ts';
+import { between, pick, ramp, rise, smooth } from '#lib/maths.ts';
 import { rumble } from '#lib/media/sound.ts';
 import type { Gathering } from '#lib/worlds/together.ts';
 import type { Critter } from '../critter.ts';
-import {
-	between,
-	blobMesh,
-	discMesh,
-	flatten,
-	glow,
-	near,
-	onVolcano,
-	painter,
-	ramp,
-	smooth,
-	VOLCANO_REST,
-	type Host
-} from '../happenings.ts';
+import { glow, LAVA_COLOURS, onVolcano, type Host } from '../happenings.ts';
 import { Kind } from '../particles.ts';
-import { GROUND } from '../scenery.ts';
+import { GROUND, type Volcano } from '../scenery.ts';
 import { fountain, plop, skip, stomp } from './dinosaurs-sounds.ts';
-import { pick } from '#lib/maths.ts';
 
-/** A push given to a creature: `nudge` adds it, and keeps nothing of it. */
-const shove = new THREE.Vector3();
-
-/** The volcano's fire and lava as built (scenery.ts), as the world's own eruption leaves them too. */
-const BUILT = { opacity: 0.55, size: 3.2, lava: 1 };
+/** The quake's name for how hot it has the volcano (scenery.ts). */
+const HEAT = 'quake';
 
 // The gathering.
 
 /** The footprints: how many at most (the oldest goes), and how dark at their darkest. */
 const PRINTS = 40;
 const PRINT_ALPHA = 0.75;
-/** How much a stomp shakes the world (stage.ts: `tremble`), and how soon another stomp may thud. */
 /** A stomp's shake, and its thud's loudness, from a lone child's tap to the whole group's; and how often it thuds. */
 const STOMP = { tremble: [0.08, 0.3], gain: [0.03, 0.08], every: 0.12 };
 /** At which levels the volcano grumbles, each louder. */
@@ -67,60 +52,6 @@ const LAVA = 60;
 const PUFFS = 10;
 
 const SAND = ['#c8a879', '#a88a5f', '#d9bf8f'];
-const LAVA_COLOURS = ['#fff2a8', '#ffd04a', '#ff9a3c', '#ff5a2a'];
-
-/**
- * The volcano's glow and lava, brightened by this world's gatherings. The world's own eruption may be
- * brightening them too: then the brighter wins, and when this lets go it leaves them as it found them.
- */
-class Glow {
-	/** What this wrote last, to tell whether something else has written since. */
-	private wrote: typeof BUILT | undefined;
-
-	constructor(private readonly host: Host) {}
-
-	set(opacity: number, size: number, lava: number) {
-		const volcano = this.host.props.volcano;
-		if (!volcano) return;
-		const now = {
-			opacity: volcano.fire.material.opacity,
-			size: volcano.fire.scale.x,
-			lava: volcano.lava.color.r
-		};
-		const mine =
-			this.wrote !== undefined &&
-			now.opacity === this.wrote.opacity &&
-			now.size === this.wrote.size &&
-			now.lava === this.wrote.lava;
-		// As built, or as the world's own eruption has it this moment.
-		const base = mine ? BUILT : now;
-		const out = {
-			opacity: Math.min(1, Math.max(base.opacity, opacity)),
-			size: Math.max(base.size, size),
-			lava: Math.max(base.lava, lava)
-		};
-		volcano.fire.material.opacity = out.opacity;
-		volcano.fire.scale.setScalar(out.size);
-		volcano.lava.color.setScalar(out.lava);
-		this.wrote = out;
-	}
-
-	/** As built again, unless something else is brightening it now. */
-	release() {
-		const volcano = this.host.props.volcano;
-		if (!volcano || !this.wrote) return;
-		if (
-			volcano.fire.material.opacity === this.wrote.opacity &&
-			volcano.fire.scale.x === this.wrote.size &&
-			volcano.lava.color.r === this.wrote.lava
-		) {
-			volcano.fire.material.opacity = BUILT.opacity;
-			volcano.fire.scale.setScalar(BUILT.size);
-			volcano.lava.color.setScalar(BUILT.lava);
-		}
-		this.wrote = undefined;
-	}
-}
 
 /** A big three-toed footprint lying in the sand, toes away from the children, its rim pale and its hollow dark. */
 function footprint() {
@@ -163,18 +94,13 @@ function footprint() {
 			toe(-0.55, 0.36, colour, grow, z)
 		);
 	}
-	const material = new THREE.MeshBasicMaterial();
-	flatten(group, material);
-	material.dispose();
-	const geometry = (group.children[0] as THREE.Mesh).geometry;
 	// Lying flat on the sand, toes pointing away.
-	geometry.rotateX(-Math.PI / 2);
-	return geometry;
+	return bake(group.children as THREE.Mesh[]).rotateX(-Math.PI / 2);
 }
 
 /** A low-poly stone, its faces shaded as by the sun, so it reads as round with an unlit paint. */
 function stoneShape() {
-	const geometry = new THREE.IcosahedronGeometry(1, 0).toNonIndexed();
+	const geometry = new THREE.IcosahedronGeometry(1, 0);
 	geometry.scale(1, 0.8, 1);
 	geometry.computeVertexNormals();
 	const normal = geometry.getAttribute('normal');
@@ -221,14 +147,10 @@ function plumeShape() {
 		[0.05, 1.14, 0.05]
 	])
 		group.add(discMesh(x, y, r, paint('#ff8a1f'), 0.01));
-	const material = new THREE.MeshBasicMaterial();
-	flatten(group, material);
-	material.dispose();
-	return (group.children[0] as THREE.Mesh).geometry;
+	return bake(group.children as THREE.Mesh[]);
 }
 
 type Stone = {
-	from: THREE.Vector3;
 	position: THREE.Vector3;
 	velocity: THREE.Vector3;
 	size: number;
@@ -260,17 +182,18 @@ class Blast {
 	private readonly stones: Stone[] = [];
 	/** Where the stones will land, so they land apart. */
 	private readonly spots: THREE.Vector3[] = [];
-	private readonly rocks: THREE.InstancedMesh;
-	private readonly rockPaint = new THREE.MeshBasicMaterial({ vertexColors: true });
+	private readonly rocks = new THREE.InstancedMesh(
+		stoneShape(),
+		new THREE.MeshBasicMaterial({ vertexColors: true }),
+		VOLLEYS.length * VOLLEY
+	);
 	private time = 0;
 	private lava = 0;
 	private smoke = 0;
 	private shake = 0;
 	private plopped = 0;
-	private volley = 0;
 	private flash = 0;
 	private readonly hops = new Map<Critter, number>();
-	private back = false;
 	private readonly matrix = new THREE.Matrix4();
 	private readonly turn = new THREE.Quaternion();
 	private readonly scale = new THREE.Vector3();
@@ -278,9 +201,8 @@ class Blast {
 
 	constructor(
 		private readonly host: Host,
-		private readonly glowing: Glow
+		private readonly volcano: Volcano
 	) {
-		const volcano = host.props.volcano!;
 		const s = volcano.scale;
 		const shape = plumeShape();
 		for (const [height, lean, phase] of [
@@ -303,7 +225,6 @@ class Blast {
 			host.camera.position.z - volcano.crater.z
 		);
 		host.scene.add(this.group);
-		this.rocks = new THREE.InstancedMesh(stoneShape(), this.rockPaint, VOLLEYS.length * VOLLEY);
 		for (let i = 0; i < this.rocks.count; i++) this.rocks.setColorAt(i, HOT);
 		this.rocks.count = 0;
 		this.rocks.frustumCulled = false;
@@ -311,22 +232,24 @@ class Blast {
 		host.hear(() => rumble(0.16));
 		host.hear(() => fountain(13, 0.06));
 		host.tremble(1);
+		for (const at of VOLLEYS) host.later(at, () => this.throw());
+		host.later(RUN.from, () => host.hear(() => skip(0.05)));
+		host.later(RUN.back, () => host.hear(() => skip(0.04)));
 	}
 
 	update(dt: number) {
-		const volcano = this.host.props.volcano;
-		if (!volcano) return false;
+		const { volcano } = this;
 		this.time += dt;
 		const t = this.time;
 		this.flash = Math.max(0, this.flash - dt);
 		const fire = ramp(t, ...FIRE);
 		const spout = ramp(t, ...SPOUT);
 		const flicker = Math.sin(t * 23) * 0.5 + Math.sin(t * 37) * 0.5;
-		this.glowing.set(
-			0.55 + 0.45 * fire,
-			3.2 + 5 * fire + flicker * 0.5 * fire + this.flash * 3,
-			1 + 1.1 * fire
-		);
+		volcano.heat(HEAT, {
+			opacity: 0.55 + 0.45 * fire,
+			size: 3.2 + 5 * fire + flicker * 0.5 * fire + this.flash * 3,
+			lava: 1 + 1.1 * fire
+		});
 		this.halo.material.opacity = 0.4 * fire + this.flash * 0.3;
 		this.halo.scale.setScalar((9 + 3 * spout + flicker * 0.6) * (volcano.scale / 1.5));
 		for (const plume of this.plumes) {
@@ -336,22 +259,22 @@ class Blast {
 		}
 		this.plumePaint.opacity = Math.min(1, spout * 1.5);
 		this.group.visible = fire > 0.001;
-		this.erupt(dt, volcano.crater, volcano.scale, spout, ramp(t, ...SMOKE));
+		this.erupt(dt, spout, ramp(t, ...SMOKE));
 		// A gentle shaking all the while the fountains play.
 		this.shake -= dt;
 		if (spout > 0.3 && this.shake <= 0) {
 			this.shake = 0.6;
 			this.host.tremble(0.45);
 		}
-		this.throw(volcano.crater);
 		this.fly(dt);
 		this.run(dt);
 		return t < LENGTH;
 	}
 
 	/** Lava flying up out of the crater and falling back down its sides, and a column of smoke. */
-	private erupt(dt: number, crater: THREE.Vector3, s: number, spout: number, smoke: number) {
+	private erupt(dt: number, spout: number, smoke: number) {
 		const { particles } = this.host;
+		const { crater, scale: s } = this.volcano;
 		this.lava -= dt * LAVA * spout;
 		while (this.lava < 0) {
 			this.lava += 1;
@@ -390,10 +313,9 @@ class Blast {
 		}
 	}
 
-	/** Throws a volley of glowing stones when its time comes, each to a free spot on the sand. */
-	private throw(crater: THREE.Vector3) {
-		if (this.volley >= VOLLEYS.length || this.time < VOLLEYS[this.volley]) return;
-		this.volley++;
+	/** Throws a volley of glowing stones, each to a free spot on the sand. */
+	private throw() {
+		const { crater } = this.volcano;
 		for (let i = 0; i < VOLLEY; i++) {
 			const flight = between(1.7, 2.4);
 			const size = between(0.22, 0.42);
@@ -405,8 +327,7 @@ class Blast {
 				(to.z - from.z) / flight
 			);
 			this.stones.push({
-				from,
-				position: from.clone(),
+				position: from,
 				velocity,
 				size,
 				at: this.time + i * 0.25,
@@ -432,7 +353,7 @@ class Blast {
 				: between(-0.55, 0.55) * this.host.halfWidth(z);
 			const spot = new THREE.Vector3(x, GROUND + size * 0.6, z);
 			let nearest = Infinity;
-			for (const critter of this.host.critters)
+			for (const critter of this.host.creatures)
 				nearest = Math.min(nearest, Math.hypot(critter.position.x - x, critter.position.z - z));
 			for (const other of this.spots)
 				nearest = Math.min(nearest, Math.hypot(other.x - x, other.z - z) * 1.5);
@@ -449,7 +370,7 @@ class Blast {
 	private fly(dt: number) {
 		const t = this.time;
 		const { particles } = this.host;
-		const sink = smooth((t - SINK[0]) / (SINK[1] - SINK[0]));
+		const sink = rise(t, SINK[0], SINK[1]);
 		for (const [i, stone] of this.stones.entries()) {
 			const flying = t >= stone.at && stone.rest === Infinity;
 			if (flying) {
@@ -532,37 +453,30 @@ class Blast {
 	/** The creatures skip off to the sides, out of the stones' way, with happy hops, and wander back after. */
 	private run(dt: number) {
 		const t = this.time;
-		if (t >= RUN.from && t < RUN.to) {
-			const start = t - dt < RUN.from;
-			if (start) this.host.hear(() => skip(0.05));
-			for (const critter of this.host.critters) {
-				if (critter.mode !== 'live') continue;
-				const side = Math.sign(critter.position.x) || 1;
-				const half = this.host.halfWidth(critter.position.z);
-				// Hardest in the middle, and easing off as they near the side.
-				const push = RUN.push * (1 - smooth(Math.abs(critter.position.x) / (half * 0.85))) + 0.4;
-				critter.nudge(shove.set(side * push * dt, 0, 0));
-				const next = this.hops.get(critter) ?? t + between(0, 0.5);
-				if (t >= next) {
-					critter.startle();
-					this.hops.set(critter, t + between(1.4, 2.6));
-				} else this.hops.set(critter, next);
-			}
-		}
-		if (!this.back && t >= RUN.back) {
-			this.back = true;
-			this.host.hear(() => skip(0.04));
+		if (t < RUN.from || t >= RUN.to) return;
+		for (const critter of this.host.creatures) {
+			if (critter.mode !== 'live') continue;
+			const side = Math.sign(critter.position.x) || 1;
+			const half = this.host.halfWidth(critter.position.z);
+			// Hardest in the middle, and easing off as they near the side.
+			const push = RUN.push * (1 - smooth(Math.abs(critter.position.x) / (half * 0.85))) + 0.4;
+			critter.nudge(side * push * dt);
+			const next = this.hops.get(critter) ?? t + between(0, 0.5);
+			if (t >= next) {
+				critter.startle();
+				this.hops.set(critter, t + between(1.4, 2.6));
+			} else this.hops.set(critter, next);
 		}
 	}
 
-	/** Whether a touch is on the volcano's cone, between its foot and its crater, or on a stone. */
-	hits(x: number, y: number) {
-		return onVolcano(this.host, x, y, 0.3) || this.stoneAt(x, y) !== undefined;
-	}
-
+	/** A touch: true when it's on a stone that landed, or on the volcano, from its foot to over its crater. */
 	touch(x: number, y: number) {
-		const stone = this.stoneAt(x, y);
-		const { particles } = this.host;
+		const { host, volcano } = this;
+		const { particles } = host;
+		const stone = this.stones.find(
+			({ rest, position, size }) =>
+				rest < Infinity && this.time < SINK[0] && near(host, position, size * 2, x, y)
+		);
 		if (stone) {
 			// A hot stone spits sparks; a cool one gives a little puff of sand.
 			const hot = this.time - stone.rest < COOL * 0.6;
@@ -571,11 +485,11 @@ class Blast {
 				speed: 2,
 				gravity: hot ? 3 : 0.5
 			});
-			this.host.hear(() => plop(0.06));
-			return;
+			host.hear(() => plop(0.06));
+			return true;
 		}
+		if (!onVolcano(host, volcano, x, y, 0.3)) return false;
 		// The volcano: a spurt of lava higher still.
-		const volcano = this.host.props.volcano!;
 		this.flash = 0.8;
 		particles.burst(Kind.Ember, volcano.crater, LAVA_COLOURS, 24, {
 			size: 0.9,
@@ -583,49 +497,36 @@ class Blast {
 			gravity: 5,
 			life: 1.8
 		});
-		this.host.tremble(0.4);
-	}
-
-	private stoneAt(x: number, y: number) {
-		return this.stones.find(
-			(stone) =>
-				stone.rest < Infinity &&
-				this.time < SINK[0] &&
-				near(this.host, stone.position, stone.size * 2, x, y)
-		);
+		host.tremble(0.4);
+		return true;
 	}
 
 	dispose() {
-		this.glowing.release();
-		this.group.removeFromParent();
-		this.plumes[0].mesh.geometry.dispose();
-		this.plumePaint.dispose();
-		this.halo.material.dispose();
-		this.rocks.removeFromParent();
-		this.rocks.geometry.dispose();
-		this.rocks.dispose();
-		this.rockPaint.dispose();
+		this.volcano.heat(HEAT);
+		free(this.group);
+		free(this.rocks);
 	}
 }
 
 export class Quake implements Gathering {
-	private readonly glowing: Glow;
-	private prints: THREE.InstancedMesh | undefined;
-	/** One footprint's shape, made once and shared by every print. */
-	private readonly printShape = footprint();
-	private readonly printPaint = new THREE.MeshBasicMaterial({
-		vertexColors: true,
-		transparent: true,
-		depthWrite: false,
-		polygonOffset: true,
-		polygonOffsetFactor: -2,
-		polygonOffsetUnits: -2
-	});
+	/** The valley always has its volcano (src/lib/worlds/dinosaurs/index.ts). */
+	private readonly volcano: Volcano;
+	private readonly prints = new THREE.InstancedMesh(
+		footprint(),
+		new THREE.MeshBasicMaterial({
+			vertexColors: true,
+			transparent: true,
+			depthWrite: false,
+			polygonOffset: true,
+			polygonOffsetFactor: -2,
+			polygonOffsetUnits: -2
+		}),
+		PRINTS
+	);
 	private next = 0;
 	/** How long since the eruption began, as the footprints fade away. */
 	private fading = 0;
 	private level = 0;
-	private time = 0;
 	private smoke = 0;
 	private spit = 0;
 	private thudded = -Infinity;
@@ -635,27 +536,31 @@ export class Quake implements Gathering {
 	private readonly turn = new THREE.Quaternion();
 
 	constructor(private readonly host: Host) {
-		this.glowing = new Glow(host);
+		this.volcano = host.props.volcano!;
+		this.prints.frustumCulled = false;
+		this.prints.renderOrder = 1;
+		this.fade(0);
+		host.scene.add(this.prints);
 	}
 
 	gather(dt: number, level: number) {
-		const was = this.level;
 		this.level = level;
+		this.fade(smooth(level * 4));
+		if (level > 0) return this.wake(dt, level);
 		// Nothing at all until the group starts, and once it has all died away.
-		if (level <= 0) {
-			if (was > 0 || this.prints) this.calm();
-			return;
-		}
-		this.time += dt;
-		const volcano = this.host.props.volcano;
-		if (volcano) this.wake(dt, level, volcano.crater, volcano.scale);
-		this.printPaint.opacity = PRINT_ALPHA * smooth(level * 4);
+		this.volcano.heat(HEAT);
+		this.grumbled.fill(false);
 	}
 
 	/** The volcano wakes as the group gathers: it glows, smokes, spits sparks, and grumbles now and then. */
-	private wake(dt: number, level: number, crater: THREE.Vector3, s: number) {
-		const flicker = Math.sin(this.time * 11) * 0.3 + Math.sin(this.time * 17) * 0.2;
-		this.glowing.set(0.55 + 0.4 * level, 3.2 + 2.4 * level + flicker * level, 1 + 0.9 * level);
+	private wake(dt: number, level: number) {
+		const { crater, scale: s } = this.volcano;
+		const flicker = Math.sin(this.host.time * 11) * 0.3 + Math.sin(this.host.time * 17) * 0.2;
+		this.volcano.heat(HEAT, {
+			opacity: 0.55 + 0.4 * level,
+			size: 3.2 + 2.4 * level + flicker * level,
+			lava: 1 + 0.9 * level
+		});
 		const { particles } = this.host;
 		this.smoke -= dt * (1 + 5 * level);
 		while (this.smoke < 0) {
@@ -701,15 +606,15 @@ export class Quake implements Gathering {
 	}
 
 	touched(x: number, y: number) {
-		const at = this.host.worldAt(x, y);
+		const ground = this.host.groundAt(x, y);
+		const at = ground ?? this.host.worldAt(x, y);
 		const { particles } = this.host;
-		const onGround = Math.abs(at.y - (GROUND + 0.1)) < 0.01;
-		if (onGround) this.print(at);
+		if (ground) this.print(ground);
 		// A ring of dust puffing out along the ground, or a puff in the air.
 		for (let i = 0; i < 8; i++) {
 			const a = (i / 8) * Math.PI * 2 + Math.random() * 0.4;
 			particles.add(Kind.Puff, at, pick(SAND), {
-				velocity: onGround
+				velocity: ground
 					? new THREE.Vector3(Math.cos(a) * 1.8, between(0.15, 0.4), Math.sin(a) * 0.9)
 					: new THREE.Vector3(Math.cos(a), Math.sin(a), 0).multiplyScalar(1.2),
 				size: between(0.32, 0.45),
@@ -730,14 +635,7 @@ export class Quake implements Gathering {
 
 	/** A footprint pressed into the sand at `at`; the oldest goes when there are too many. */
 	private print(at: THREE.Vector3) {
-		if (!this.prints) {
-			this.prints = new THREE.InstancedMesh(this.printShape, this.printPaint, PRINTS);
-			this.prints.count = 0;
-			this.prints.frustumCulled = false;
-			this.prints.renderOrder = 1;
-			this.host.scene.add(this.prints);
-		}
-		const prints = this.prints;
+		const { prints } = this;
 		const i = this.next;
 		this.next = (this.next + 1) % PRINTS;
 		prints.count = Math.max(prints.count, i + 1);
@@ -752,63 +650,42 @@ export class Quake implements Gathering {
 			)
 		);
 		prints.instanceMatrix.needsUpdate = true;
-		this.printPaint.opacity = PRINT_ALPHA * smooth(this.level * 4);
 	}
 
-	/** Lets go of the gathering's own things once it's died away. */
-	private calm() {
-		this.glowing.release();
-		this.grumbled.fill(false);
-		this.forget();
+	/** Shows the footprints, from 0 to 1; once they've faded away, they're forgotten. */
+	private fade(shown: number) {
+		this.prints.material.opacity = PRINT_ALPHA * shown;
+		this.prints.visible = shown > 0;
+		if (!this.prints.visible) this.prints.count = this.next = 0;
 	}
 
-	/** The footprints go. */
-	private forget() {
-		if (this.prints) {
-			this.prints.removeFromParent();
-			this.prints.dispose();
-			this.prints = undefined;
-			this.next = 0;
-		}
+	rehearse(host: Host) {
+		new Blast(host, this.volcano);
 	}
 
 	burst() {
-		this.blast?.dispose();
-		this.grumbled.fill(false);
 		this.fading = 0;
-		this.blast = this.host.props.volcano ? new Blast(this.host, this.glowing) : undefined;
+		this.blast = new Blast(this.host, this.volcano);
 	}
 
 	update(dt: number) {
 		// The children's footprints fade as the eruption begins.
 		this.fading += dt;
-		if (this.prints) {
-			this.printPaint.opacity = PRINT_ALPHA * (1 - smooth(this.fading / 2));
-			if (this.fading > 2) this.forget();
-		}
-		if (this.blast?.update(dt)) return true;
-		// Like after any eruption, the volcano rests before a touch can make it erupt again.
-		if (this.blast) this.host.rest(VOLCANO_REST);
-		this.blast?.dispose();
+		this.fade(1 - smooth(this.fading / 2));
+		if (this.blast!.update(dt)) return true;
+		this.blast!.dispose();
 		this.blast = undefined;
-		this.level = 0;
-		this.forget();
+		// Like after any eruption, the volcano rests before a touch can make it erupt again.
+		this.volcano.rest(this.host.time);
 		return false;
 	}
 
-	hits(x: number, y: number) {
-		return this.blast?.hits(x, y) ?? false;
-	}
-
 	touch(x: number, y: number) {
-		this.blast?.touch(x, y);
+		return this.blast!.touch(x, y);
 	}
 
 	dispose() {
 		this.blast?.dispose();
-		this.blast = undefined;
-		this.calm();
-		this.printShape.dispose();
-		this.printPaint.dispose();
+		free(this.prints);
 	}
 }

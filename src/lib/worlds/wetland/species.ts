@@ -88,8 +88,7 @@ const frog: LandSpecies = {
 	thickness: 0.62,
 	speed: 0.8,
 	zone: [0, 0],
-	rig: {},
-	motion: { way: 'hop', rate: 1.2, head: [700, 300], facesRight: true },
+	motion: { way: 'hop', rate: 1.2, head: [700, 300] },
 	reactions: ['jump', 'wiggle'],
 	surprise: 'bounce'
 };
@@ -167,8 +166,7 @@ const duck: LandSpecies = {
 	thickness: 0.6,
 	speed: 0.6,
 	zone: [0, 0],
-	rig: {},
-	motion: { way: 'paddle', rate: 1.4, tail: [250, 330], head: [640, 280], facesRight: true },
+	motion: { way: 'paddle', rate: 1.4, tail: [250, 330], head: [640, 280] },
 	reactions: ['wiggle', 'spin'],
 	surprise: 'dance'
 };
@@ -260,14 +258,12 @@ const stork: LandSpecies = {
 	thickness: 0.5,
 	speed: 0.7,
 	zone: [0, 0],
-	rig: {},
 	motion: {
 		way: 'walk',
 		rate: 1.2,
 		legs: 372,
 		head: [604, 236],
-		tail: [244, 296],
-		facesRight: true
+		tail: [244, 296]
 	},
 	reactions: ['jump', 'wiggle'],
 	surprise: 'soar'
@@ -347,7 +343,6 @@ const dragonfly: LandSpecies = {
 	thickness: 0.45,
 	speed: 1.0,
 	zone: [0.1, 0.55],
-	rig: {},
 	motion: { way: 'fly', rate: 3, wings: [424, 576] },
 	reactions: ['spin', 'dash'],
 	surprise: 'loop'
@@ -452,14 +447,12 @@ const pondTurtle: LandSpecies = {
 	thickness: 0.6,
 	speed: 0.32,
 	zone: [0, 0],
-	rig: {},
 	motion: {
 		way: 'walk',
 		rate: 0.9,
 		legs: 386,
 		head: [720, 330],
-		tail: [236, 350],
-		facesRight: true
+		tail: [236, 350]
 	},
 	reactions: ['wiggle', 'jump'],
 	surprise: 'hide'
@@ -547,8 +540,7 @@ const mosquito: LandSpecies = {
 	thickness: 0.5,
 	speed: 1.15,
 	zone: [0.25, 0.75],
-	rig: {},
-	motion: { way: 'fly', rate: 5, wing: [500, 196], facesRight: true },
+	motion: { way: 'fly', rate: 5, wing: [500, 196] },
 	reactions: ['dash', 'spin'],
 	surprise: 'buzz'
 };

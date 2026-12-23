@@ -8,23 +8,18 @@
 	// wrong answer (gate.ts). It's the first thing the dialog shows, so the dialog names itself by this heading.
 	let {
 		t,
-		copy,
-		open,
 		titleId,
 		onpass,
 		oncancel
 	}: {
 		t: Messages['app']['gate'];
-		/** What the sum guards, and the button that goes on to it. */
-		copy: string;
-		open: string;
 		/** The ID of the heading, which the dialog is labelled by. */
 		titleId: string;
 		onpass: () => void;
 		oncancel: () => void;
 	} = $props();
 
-	let answer = $state<HTMLInputElement>();
+	let answer: HTMLInputElement;
 	let sum = $state(newSum());
 	let typed = $state('');
 	let wrong = $state(false);
@@ -35,7 +30,7 @@
 		wrong = true;
 		sum = newSum(sum);
 		typed = '';
-		answer?.focus();
+		answer.focus();
 	}
 </script>
 
@@ -44,7 +39,7 @@
 		<Icon name="lock" class="size-7" />
 	</span>
 	<h2 id={titleId} class="text-3xl">{t.title}</h2>
-	<p class="mt-2 text-muted">{copy}</p>
+	<p class="mt-2 text-muted">{t.settings.copy}</p>
 	<label class="mt-6 flex items-center justify-center gap-3 font-display text-4xl font-bold">
 		<span aria-hidden="true">{sum.a} + {sum.b} =</span>
 		<span class="sr-only">{t.question(sum.a, sum.b)}</span>
@@ -64,6 +59,6 @@
 	</p>
 	<div class="mt-4 flex flex-wrap justify-end gap-3">
 		<button type="button" class={softButton} onclick={oncancel}>{t.cancel}</button>
-		<button type="submit" class={inkButton}>{open}</button>
+		<button type="submit" class={inkButton}>{t.settings.open}</button>
 	</div>
 </form>

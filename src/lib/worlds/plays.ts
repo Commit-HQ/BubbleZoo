@@ -8,7 +8,7 @@
 export const SURPRISE: [number, number] = [3, 6];
 
 /** What a creature remembers of its plays: the touches since its last surprise, when the next is, and its last play. */
-export type Plays = { touches: number; surpriseAt: number; last: number };
+type Plays = { touches: number; surpriseAt: number; last: number };
 
 function when(random: () => number) {
 	return SURPRISE[0] + Math.floor(random() * (SURPRISE[1] - SURPRISE[0] + 1));

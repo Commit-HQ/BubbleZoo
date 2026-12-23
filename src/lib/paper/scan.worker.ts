@@ -3,12 +3,11 @@
 // texture and name.
 
 import { extract, findPage, type Frame } from './scan.ts';
-import { speciesByIndex, speciesCount } from '#lib/worlds/index.ts';
+import { speciesByIndex } from '#lib/worlds/index.ts';
 
 let canvas: OffscreenCanvas | undefined;
 
-function frameOf(source: ImageBitmap | Frame): Frame {
-	if (!('close' in source)) return source;
+function frameOf(source: ImageBitmap): Frame {
 	canvas ??= new OffscreenCanvas(source.width, source.height);
 	if (canvas.width !== source.width || canvas.height !== source.height) {
 		canvas.width = source.width;
@@ -21,19 +20,16 @@ function frameOf(source: ImageBitmap | Frame): Frame {
 }
 
 self.onmessage = (
-	event: MessageEvent<{ type: 'detect' | 'capture'; id: number; image: ImageBitmap | Frame }>
+	event: MessageEvent<{ type: 'detect' | 'capture'; id: number; image: ImageBitmap }>
 ) => {
 	const { type, id, image } = event.data;
 	try {
 		const frame = frameOf(image);
-		const page = findPage(frame, speciesCount);
-		// A sheet of a species no world has, such as one from a newer version, isn't one of ours.
-		const found = page && speciesByIndex.has(page.speciesIndex) ? page : undefined;
+		const found = findPage(frame, (index) => speciesByIndex.has(index));
 		if (type === 'detect') {
 			self.postMessage({
 				id,
 				found: found && {
-					speciesIndex: found.speciesIndex,
 					markers: found.markers,
 					quad: found.quad.map(([x, y]) => [x / frame.width, y / frame.height])
 				}
@@ -41,13 +37,14 @@ self.onmessage = (
 			return;
 		}
 		if (!found || found.markers < 2) {
-			self.postMessage({ id, failed: true });
+			self.postMessage({ id });
 			return;
 		}
 		const { picture, name } = extract(frame, found);
 		const transfer = [picture.data.buffer, ...(name ? [name.data.buffer] : [])] as Transferable[];
 		self.postMessage({ id, speciesIndex: found.speciesIndex, picture, name }, { transfer });
-	} catch (error) {
-		self.postMessage({ id, error: String(error) });
+	} catch {
+		// A picture that can't be read has no sheet in it.
+		self.postMessage({ id });
 	}
 };

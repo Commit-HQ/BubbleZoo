@@ -4,16 +4,13 @@
 // surface. All of it is simple shaders, so it runs on a weaker smart board too.
 
 import * as THREE from 'three';
-import { mulberry } from './paint.ts';
+import { bake, free, part } from '#lib/engine/cutouts.ts';
+import { hashGlsl, screenVertex, worldVertex } from '#lib/engine/glsl.ts';
+import { mulberry, pick } from '#lib/maths.ts';
 import { FLOOR, nightGlsl, SURFACE, water, waterGlsl } from './water.ts';
 
 const background = {
-	vertexShader: /* glsl */ `
-		varying vec2 vNdc;
-		void main() {
-			vNdc = position.xy;
-			gl_Position = vec4(position.xy, 0.9999, 1.0);
-		}`,
+	vertexShader: screenVertex,
 	fragmentShader: /* glsl */ `
 		${waterGlsl}
 		uniform vec2 uView;
@@ -38,17 +35,11 @@ const background = {
 };
 
 const sand = {
-	vertexShader: /* glsl */ `
-		varying vec3 vWorld;
-		void main() {
-			vec4 world = modelMatrix * vec4(position, 1.0);
-			vWorld = world.xyz;
-			gl_Position = projectionMatrix * viewMatrix * world;
-		}`,
+	vertexShader: worldVertex,
 	fragmentShader: /* glsl */ `
 		${waterGlsl}
 		varying vec3 vWorld;
-		float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+		${hashGlsl}
 		void main() {
 			vec2 p = vWorld.xz;
 			float ripple = sin(p.x * 2.6 + sin(p.y * 1.1) * 1.8 + sin(p.x * 0.7) * 0.8) * 0.5 + 0.5;
@@ -62,7 +53,7 @@ const sand = {
 };
 
 const surface = {
-	vertexShader: sand.vertexShader,
+	vertexShader: worldVertex,
 	fragmentShader: /* glsl */ `
 		${waterGlsl}
 		varying vec3 vWorld;
@@ -214,6 +205,8 @@ const shaft = {
 		}`
 };
 
+type Shader = { vertexShader: string; fragmentShader: string };
+
 export class Ocean {
 	readonly group = new THREE.Group();
 	/** A finger's current, for the kelp: x is its strength, left or right, and y is where the finger is. */
@@ -227,39 +220,28 @@ export class Ocean {
 		uStir: this.stir,
 		uScale: { value: 500 }
 	};
-	private kelp?: THREE.Mesh;
-	private rocks?: THREE.Group;
-	private shafts?: THREE.Group;
-	private readonly materials: THREE.Material[] = [];
-	/** The kelp's, the rocks' and the shafts' paints, made again with them for each screen size. */
-	private laid: THREE.Material[] = [];
+	/** The kelp, the rocks and the shafts, laid out for the screen's shape. */
+	private laid = new THREE.Group();
 
 	constructor() {
-		const make = (
-			shader: { vertexShader: string; fragmentShader: string },
-			options: THREE.ShaderMaterialParameters = {}
-		) => {
-			const material = new THREE.ShaderMaterial({ ...shader, uniforms: this.uniforms, ...options });
-			this.materials.push(material);
-			return material;
-		};
+		// What's behind everything is drawn after what hides most of it, so only where it shows: the sand and the
+		// surface after the rocks, the kelp and the creatures, and the background last.
 		const back = new THREE.Mesh(
 			new THREE.PlaneGeometry(2, 2),
-			make(background, { depthTest: false, depthWrite: false })
+			this.paint(background, { depthWrite: false })
 		);
 		back.frustumCulled = false;
-		back.renderOrder = -10;
-		this.group.add(back);
+		back.renderOrder = 1;
 
-		const floor = new THREE.Mesh(new THREE.PlaneGeometry(120, 60), make(sand));
+		const floor = new THREE.Mesh(new THREE.PlaneGeometry(120, 60), this.paint(sand));
 		floor.rotation.x = -Math.PI / 2;
 		floor.position.set(0, FLOOR, -18);
-		this.group.add(floor);
+		floor.renderOrder = 0.5;
 
-		const top = new THREE.Mesh(new THREE.PlaneGeometry(120, 60), make(surface));
+		const top = new THREE.Mesh(new THREE.PlaneGeometry(120, 60), this.paint(surface));
 		top.rotation.x = Math.PI / 2;
 		top.position.set(0, SURFACE, -18);
-		this.group.add(top);
+		top.renderOrder = 0.5;
 
 		const count = 700;
 		const positions = new Float32Array(count * 3);
@@ -277,10 +259,15 @@ export class Ocean {
 		geometry.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 1));
 		const particles = new THREE.Points(
 			geometry,
-			make(snow, { transparent: true, depthWrite: false })
+			this.paint(snow, { transparent: true, depthWrite: false })
 		);
 		particles.frustumCulled = false;
-		this.group.add(particles);
+		this.group.add(back, floor, top, particles);
+	}
+
+	/** A paint of one of the sea's shaders, which share the water's uniforms. */
+	private paint(shader: Shader, options: THREE.ShaderMaterialParameters = {}) {
+		return new THREE.ShaderMaterial({ ...shader, uniforms: this.uniforms, ...options });
 	}
 
 	setView(tanHalfFov: number, aspect: number, pixelsPerUnit: number) {
@@ -290,22 +277,10 @@ export class Ocean {
 
 	/** Lays out kelp, rocks and shafts for the screen's width: at the sides and back, never in the middle. */
 	layout(halfWidth: (z: number) => number) {
-		for (const object of [this.kelp, this.rocks, this.shafts]) {
-			object?.removeFromParent();
-			object?.traverse((child) => (child as THREE.Mesh).geometry?.dispose());
-		}
-		// The sea is laid out again whenever the screen changes shape, so the old paints go.
-		for (const material of this.laid) material.dispose();
-		this.laid = [];
+		free(this.laid);
+		this.laid = new THREE.Group();
+		this.group.add(this.laid);
 		const random = mulberry(42);
-		const make = (
-			shader: { vertexShader: string; fragmentShader: string },
-			options: THREE.ShaderMaterialParameters = {}
-		) => {
-			const material = new THREE.ShaderMaterial({ ...shader, uniforms: this.uniforms, ...options });
-			this.laid.push(material);
-			return material;
-		};
 
 		// Kelp.
 		const plants: { x: number; z: number; height: number; width: number }[] = [];
@@ -357,21 +332,18 @@ export class Ocean {
 		geometry.setAttribute('aBase', new THREE.Float32BufferAttribute(base, 3));
 		geometry.setAttribute('aShape', new THREE.Float32BufferAttribute(shape, 4));
 		geometry.setIndex(index);
-		this.kelp = new THREE.Mesh(geometry, make(kelp, { side: THREE.DoubleSide }));
-		this.kelp.frustumCulled = false;
-		this.group.add(this.kelp);
+		const forest = new THREE.Mesh(geometry, this.paint(kelp, { side: THREE.DoubleSide }));
+		forest.frustumCulled = false;
+		this.laid.add(forest);
 
-		// Rocks and corals.
-		this.rocks = new THREE.Group();
-		const rockMaterial = make(rock);
+		// Rocks and corals, all in one shape, so they're one drawing for the graphics.
+		const rocks: THREE.Mesh[] = [];
 		const colours = ['#3d4f7d', '#4c4180', '#2f6c78', '#5a4f8a'].map((hex) => new THREE.Color(hex));
-		const coralColours = ['#ff6f91', '#ff9f43', '#ffd166', '#c86bfa', '#ff5a5f'].map(
-			(hex) => new THREE.Color(hex)
-		);
+		const corals = ['#ff6f91', '#ff9f43', '#ffd166', '#c86bfa', '#ff5a5f'];
 		const addRock = (x: number, z: number, size: number) => {
 			const geometry = new THREE.IcosahedronGeometry(1, 3);
-			const p = geometry.getAttribute('position') as THREE.BufferAttribute;
-			const colour = colours[Math.floor(random() * colours.length)];
+			const p = geometry.getAttribute('position');
+			const colour = pick(colours, random);
 			const tint: number[] = [];
 			const seed = random() * 10;
 			for (let i = 0; i < p.count; i++) {
@@ -387,32 +359,31 @@ export class Ocean {
 			}
 			geometry.setAttribute('color', new THREE.Float32BufferAttribute(tint, 3));
 			geometry.computeVertexNormals();
-			const mesh = new THREE.Mesh(geometry, rockMaterial);
-			mesh.scale.set(
+			// Flattened, and the way its sides face with it, so they stay dark.
+			const flat = new THREE.Matrix4().makeScale(
 				size * (1.2 + random() * 0.6),
 				size * (0.55 + random() * 0.35),
 				size * (0.9 + random() * 0.4)
 			);
+			p.applyMatrix4(flat);
+			geometry.getAttribute('normal').applyMatrix4(flat);
+			const mesh = new THREE.Mesh(geometry);
 			mesh.position.set(x, FLOOR + size * 0.1, z);
 			mesh.rotation.y = random() * 6;
-			this.rocks!.add(mesh);
+			rocks.push(mesh);
 			// Corals on the rock.
 			for (let c = 0; c < 4; c++) {
-				const colour = coralColours[Math.floor(random() * coralColours.length)];
+				const colour = pick(corals, random);
 				const height = size * (0.35 + random() * 0.45);
-				const coral = new THREE.CapsuleGeometry(size * 0.09, height, 4, 8);
-				const tint: number[] = [];
-				for (let i = 0; i < coral.getAttribute('position').count; i++)
-					tint.push(colour.r, colour.g, colour.b);
-				coral.setAttribute('color', new THREE.Float32BufferAttribute(tint, 3));
-				const stem = new THREE.Mesh(coral, rockMaterial);
-				stem.position.set(
+				const coral = part(
+					new THREE.CapsuleGeometry(size * 0.09, height, 4, 8),
+					colour,
 					x + (random() - 0.5) * size * 1.4,
 					FLOOR + size * 0.55 + height * 0.3,
 					z + (random() - 0.3) * size
 				);
-				stem.rotation.z = (random() - 0.5) * 0.7;
-				this.rocks!.add(stem);
+				coral.rotation.z = (random() - 0.5) * 0.7;
+				rocks.push(coral);
 			}
 		};
 		for (const side of [-1, 1]) {
@@ -421,33 +392,26 @@ export class Ocean {
 		}
 		addRock(halfWidth(-14) * 0.15, -14, 2.8);
 		addRock(-halfWidth(-16) * 0.45, -16, 3.2);
-		this.group.add(this.rocks);
+		this.laid.add(new THREE.Mesh(bake(rocks), this.paint(rock)));
 
 		// Shafts of light from the surface.
-		this.shafts = new THREE.Group();
 		for (let i = 0; i < 6; i++) {
-			const material = make(shaft, {
+			const material = this.paint(shaft, {
+				uniforms: { ...this.uniforms, uSeed: { value: random() } },
 				transparent: true,
 				depthWrite: false,
 				blending: THREE.AdditiveBlending,
 				side: THREE.DoubleSide
 			});
-			material.uniforms = { ...this.uniforms, uSeed: { value: random() } };
 			const z = -9 + random() * 8;
 			const plane = new THREE.Mesh(new THREE.PlaneGeometry(1.2 + random() * 1.4, 16), material);
 			plane.position.set((random() * 2 - 1) * halfWidth(z) * 0.9, SURFACE - 6.5, z);
 			plane.rotation.z = -0.28 + random() * 0.1;
-			this.shafts.add(plane);
+			this.laid.add(plane);
 		}
-		this.group.add(this.shafts);
 	}
 
 	update(dt: number) {
 		this.current.x *= Math.exp(-dt * 0.9);
-	}
-
-	dispose() {
-		this.group.traverse((child) => (child as THREE.Mesh).geometry?.dispose());
-		for (const material of [...this.materials, ...this.laid]) material.dispose();
 	}
 }

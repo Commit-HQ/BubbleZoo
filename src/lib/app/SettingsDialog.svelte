@@ -87,14 +87,7 @@
 	{onclose}
 >
 	{#if !open}
-		<Gate
-			t={t.gate}
-			copy={t.gate.settings.copy}
-			open={t.gate.settings.open}
-			titleId="settings-title"
-			onpass={pass}
-			oncancel={() => dialog.close()}
-		/>
+		<Gate t={t.gate} titleId="settings-title" onpass={pass} oncancel={() => dialog.close()} />
 	{:else}
 		<h2 id="settings-title" bind:this={heading} class="text-3xl outline-none" tabindex="-1">
 			{t.settings.title}
@@ -131,10 +124,9 @@
 					name="room"
 					legend={t.settings.room.title}
 					hint={t.settings.room.hint}
-					options={ROOMS.map((room) => ({ value: String(room), label: String(room) }))}
-					value={String(settings.room)}
-					onchange={(room) =>
-						onchange({ ...settings, room: ROOMS.find((r) => String(r) === room) ?? settings.room })}
+					options={ROOMS.map((room) => ({ value: room, label: String(room) }))}
+					value={settings.room}
+					onchange={(room) => onchange({ ...settings, room })}
 				/>
 				<Choice
 					name="size"

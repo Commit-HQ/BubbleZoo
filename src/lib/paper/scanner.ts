@@ -11,16 +11,12 @@ export type ScanState =
 	| { kind: 'searching' }
 	| { kind: 'holding'; quad: Pt[]; progress: number; markers: number }
 	| { kind: 'capturing'; quad: Pt[] }
-	| { kind: 'done'; species: string; thumbnail: string }
+	| { kind: 'done'; thumbnail: string }
 	| { kind: 'remove' };
 
-/** What a scan gives: a drawing, as every world takes it. */
-export type Scanned = Drawing;
-
+/** What the worker answers: where the sheet is, or what it cut out of it, and neither when it sees none. */
 type Reply =
-	| { id: number; found?: { speciesIndex: number; markers: number; quad: Pt[] } }
-	| { id: number; failed: true }
-	| { id: number; error: string }
+	| { id: number; found?: { markers: number; quad: Pt[] } }
 	| { id: number; speciesIndex: number; picture: Frame; name?: Frame };
 
 const HOLD = 900;
@@ -63,11 +59,10 @@ export class Scanner {
 	private holdStart = 0;
 	private state: ScanState = { kind: 'searching' };
 	private absentSince = 0;
-	private stopped = true;
 
 	constructor(
 		private readonly onState: (state: ScanState) => void,
-		private readonly onScanned: (scanned: Scanned) => void
+		private readonly onScanned: (drawing: Drawing) => void
 	) {
 		this.worker.onmessage = (event: MessageEvent<Reply>) => {
 			this.pending.get(event.data.id)?.(event.data);
@@ -85,33 +80,30 @@ export class Scanner {
 
 	private set(state: ScanState) {
 		// The last picture's thumbnail goes once something else is shown.
-		if (this.state.kind === 'done' && this.state !== state)
-			URL.revokeObjectURL(this.state.thumbnail);
+		if (this.state.kind === 'done') URL.revokeObjectURL(this.state.thumbnail);
 		this.state = state;
 		this.onState(state);
 	}
 
 	start(video: HTMLVideoElement) {
 		this.video = video;
-		this.stopped = false;
 		this.set({ kind: 'searching' });
 		void this.tick();
 	}
 
 	stop() {
-		this.stopped = true;
 		clearTimeout(this.timer);
 		this.video = undefined;
 	}
 
 	private schedule(ms: number) {
 		clearTimeout(this.timer);
-		if (!this.stopped) this.timer = window.setTimeout(() => void this.tick(), ms);
+		if (this.video) this.timer = window.setTimeout(() => void this.tick(), ms);
 	}
 
 	private async tick() {
 		const video = this.video;
-		if (!video || this.stopped) return;
+		if (!video) return;
 		if (video.readyState < 2 || !video.videoWidth) return this.schedule(250);
 		const scale = Math.min(1, LONG / Math.max(video.videoWidth, video.videoHeight));
 		let reply: Reply;
@@ -180,7 +172,7 @@ export class Scanner {
 		const picture = canvasOf(reply.picture);
 		const name = reply.name ? canvasOf(reply.name) : undefined;
 		const thumbnail = await thumbnailOf(picture);
-		this.set({ kind: 'done', species: id, thumbnail });
+		this.set({ kind: 'done', thumbnail });
 		this.onScanned({ species: id, picture, name });
 		return true;
 	}
@@ -200,10 +192,7 @@ export class Scanner {
 			if (bitmap !== probe) probe.close();
 			const ok = await this.finish(await this.ask('capture', bitmap));
 			if (ok)
-				window.setTimeout(
-					() => this.set(this.stopped ? { kind: 'searching' } : { kind: 'remove' }),
-					1500
-				);
+				window.setTimeout(() => this.set({ kind: this.video ? 'remove' : 'searching' }), 1500);
 			return ok;
 		} catch {
 			return false;

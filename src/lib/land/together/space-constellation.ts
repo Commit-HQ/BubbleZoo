@@ -9,14 +9,16 @@
 // apart and fade, and space is as it was.
 
 import * as THREE from 'three';
+import { Lights } from '#lib/engine/lights.ts';
+import { onPlane, onScreen } from '#lib/engine/view.ts';
+import { between, clamp01, pick, ramp, rise, smooth } from '#lib/maths.ts';
+import type { Pt } from '#lib/paper/art.ts';
+import type { Gathering } from '#lib/worlds/together.ts';
 import type { Critter } from '../critter.ts';
-import { between, onPlane, onScreen, ramp, smooth, type Host } from '../happenings.ts';
+import type { Host } from '../happenings.ts';
 import { Kind } from '../particles.ts';
-import { Lights, view } from './space-light.ts';
 import { outline, star } from './space-outline.ts';
 import { chime, farewell, joined } from './space-sounds.ts';
-import type { Gathering } from '#lib/worlds/together.ts';
-import type { Pt } from '#lib/paper/art.ts';
 
 const random = Math.random;
 
@@ -97,38 +99,30 @@ type Star = {
 	drift: THREE.Vector3;
 };
 
-type Parts = { root: THREE.Group; stars: Lights; lines: Lights };
-
 export class Constellation implements Gathering {
+	private readonly beams = new Lights(80, 'beam');
+	private readonly glows = new Lights(96, 'glow');
 	private stars: Star[] = [];
-	private parts: Parts | undefined;
-	private time = 0;
 	private level = 0;
 	/** Seconds since the constellation began, or none while it isn't on. */
 	private sky: number | undefined;
-	/** Its stars on the outline, in order round it; its eyes; their places on the screen; and whose it is. */
+	/** Its stars on the outline, in order round it; their places on the screen; and whose it is. */
 	private points: Star[] = [];
-	private eyes: Star[] = [];
 	private spots: { x: number; y: number }[] = [];
 	private critter: Critter | undefined;
-	private centre = new THREE.Vector3();
+	private readonly centre = new THREE.Vector3();
 	private gap: number = SKY.gap;
 	private drawn = 0;
-	private closed = false;
-	private parted = false;
 	private waves: { from: number; time: number; steps: number }[] = [];
 
-	constructor(private readonly host: Host) {}
+	constructor(private readonly host: Host) {
+		host.scene.add(this.beams.mesh, this.glows.mesh);
+	}
 
 	// The build-up: stars where the children tap.
 
 	gather(dt: number, level: number) {
-		this.time += dt;
 		this.level = level;
-		if (!this.stars.length) {
-			this.rest();
-			return;
-		}
 		for (let i = this.stars.length - 1; i >= 0; i--) {
 			const s = this.stars[i];
 			s.age += dt;
@@ -142,11 +136,10 @@ export class Constellation implements Gathering {
 
 	/** A counted tap: a star lights where it landed, with a bell, higher the higher it is. */
 	touched(x: number, y: number) {
-		if (this.sky !== undefined) return;
 		const lit = this.stars.filter((s) => !s.going);
 		if (lit.length >= TAP.most) lit[0].going = true;
 		const at = onPlane(this.host, x, y, TAP.depth);
-		this.stars.push(this.newStar(at, TAP.colours[Math.floor(random() * TAP.colours.length)]));
+		this.stars.push(this.newStar(at, pick(TAP.colours)));
 		const { height } = this.host.screen();
 		const step = 7 + Math.round((1 - y / Math.max(1, height)) * 7);
 		this.host.hear(() => chime(step, 0.035));
@@ -155,7 +148,6 @@ export class Constellation implements Gathering {
 			speed: 1.2,
 			life: 0.7
 		});
-		this.made();
 	}
 
 	private newStar(at: THREE.Vector3, colour: string): Star {
@@ -174,7 +166,7 @@ export class Constellation implements Gathering {
 			// Lit already, unless it's given a time to light.
 			light: -1,
 			leave: 0,
-			part: 0,
+			part: Infinity,
 			bend: random() < 0.5 ? -1 : 1,
 			drift: new THREE.Vector3()
 		};
@@ -184,19 +176,16 @@ export class Constellation implements Gathering {
 
 	burst() {
 		this.sky = 0;
-		this.closed = false;
-		this.parted = false;
 		this.drawn = 0;
 		this.waves = [];
 		const places = this.plan();
 		const n = places.points.length;
 		this.gap = Math.min(SKY.gap, SKY.all / n);
 		// The stars lit, brightest first, each to the nearest place on the outline still free.
-		const lit = this.stars
+		const free = this.stars
 			.filter((s) => s.alpha > 0.05)
 			.sort((a, b) => b.alpha - a.alpha)
 			.slice(0, TAP.most);
-		const free = [...lit];
 		this.points = places.points.map((to, i) => {
 			let best = -1;
 			let nearest = Infinity;
@@ -217,15 +206,16 @@ export class Constellation implements Gathering {
 			return this.place(s, to, SKY.dust, between(...SKY.fly));
 		});
 		const done = this.done();
-		this.eyes = places.eyes.map((to) => {
+		const eyes = places.eyes.map((to) => {
 			const s = this.place(this.newStar(to, '#ffffff'), to, SKY.eye, done);
 			s.light = done;
 			return s;
 		});
-		this.stars = [...this.points, ...dust, ...this.eyes];
+		this.stars = [...this.points, ...dust, ...eyes];
 		this.spots = places.points.map((p) => onScreen(this.host, p));
 		this.host.hear(() => chime(10, 0.05));
-		this.made();
+		this.host.later(done, () => this.close(done));
+		this.host.later(SKY.part, () => this.part());
 	}
 
 	/** When the last line is drawn and the constellation is closed. */
@@ -235,11 +225,12 @@ export class Constellation implements Gathering {
 
 	/** A star lighting up somewhere in the sky, to make up the outline's stars. */
 	private newcomer() {
-		const { width, height } = view(this.host, SKY.depth);
-		const s = this.newStar(
-			new THREE.Vector3(between(-0.9, 0.9) * width, between(-0.8, 0.8) * height, SKY.depth),
-			TAP.colours[Math.floor(random() * TAP.colours.length)]
+		const at = new THREE.Vector3(
+			between(-0.9, 0.9) * this.host.halfWidth(SKY.depth),
+			between(-0.8, 0.8) * this.host.halfHeight(SKY.depth),
+			SKY.depth
 		);
+		const s = this.newStar(at, pick(TAP.colours));
 		s.light = between(0, SKY.fly[0] + 0.6);
 		s.flare = 0;
 		return s;
@@ -261,11 +252,9 @@ export class Constellation implements Gathering {
 	 */
 	private plan() {
 		const { host } = this;
-		const live = host.critters.filter((c) => c.mode === 'live' && !c.dead);
-		const critter =
-			live.filter((c) => !c.options.demo).at(-1) ?? live[Math.floor(random() * live.length)];
-		const list = host.world.species;
-		const species = critter?.species ?? list[Math.floor(random() * list.length)];
+		const live = host.creatures.filter((c) => c.mode === 'live');
+		const critter = live.filter((c) => !c.options.demo).at(-1) ?? pick(live);
+		const species = critter?.species ?? pick(host.world.species);
 		const shape = host.shapeOf(species.id);
 		let local: Pt[] = shape ? outline(shape) : [];
 		let eyes: Pt[] = shape ? species.eyes.slice(0, 2).map((e) => shape.toLocal(e.x, e.y)) : [];
@@ -279,9 +268,9 @@ export class Constellation implements Gathering {
 		const xs = all.map(([x]) => x);
 		const ys = all.map(([, y]) => y);
 		const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-		const { width, height } = view(host, SKY.depth);
+		const height = host.halfHeight(SKY.depth);
 		const scale = Math.min(
-			(2 * width * SKY.wide) / Math.max(0.2, x1 - x0),
+			(2 * host.halfWidth(SKY.depth) * SKY.wide) / Math.max(0.2, x1 - x0),
 			(2 * height * SKY.tall) / Math.max(0.2, y1 - y0)
 		);
 		this.centre.set(0, height * SKY.lift, SKY.depth);
@@ -293,7 +282,6 @@ export class Constellation implements Gathering {
 	}
 
 	update(dt: number) {
-		this.time += dt;
 		const t = (this.sky ?? 0) + dt;
 		this.sky = t;
 		const n = this.points.length;
@@ -304,20 +292,13 @@ export class Constellation implements Gathering {
 			this.host.hear(() => chime(step, 0.07));
 			this.points[i].flare = 1;
 		}
-		const done = this.done();
-		if (!this.closed && t >= done) {
-			this.closed = true;
-			this.close(done);
-		}
-		if (!this.parted && t >= SKY.part) {
-			this.parted = true;
-			this.part();
-		}
 		this.play(dt);
 		for (const s of this.stars) this.fly(s, t, dt);
 		this.draw();
 		if (t < SKY.length) return true;
-		this.end();
+		this.sky = undefined;
+		this.stars = [];
+		this.critter = undefined;
 		return false;
 	}
 
@@ -361,9 +342,9 @@ export class Constellation implements Gathering {
 		s.age += dt;
 		s.flare = Math.max(0, s.flare - dt * 2);
 		const lit = smooth((t - s.light) / 0.5);
-		const fading = this.parted ? 1 - smooth((t - s.part) / SKY.fade) : 1;
+		const fading = 1 - smooth((t - s.part) / SKY.fade);
 		s.alpha = lit * fading;
-		if (this.parted) {
+		if (t >= SKY.part) {
 			s.at.addScaledVector(s.drift, dt);
 			return;
 		}
@@ -393,35 +374,20 @@ export class Constellation implements Gathering {
 		}
 	}
 
-	private end() {
-		this.sky = undefined;
-		this.stars = [];
-		this.points = [];
-		this.eyes = [];
-		this.waves = [];
-		this.critter = undefined;
-		this.rest();
-	}
-
 	/** Shows the stars, and while the constellation is on, its lines and a glow round its creature. */
 	private draw() {
-		const { stars, lines } = this.made();
-		stars.clear();
-		lines.clear();
+		this.glows.clear();
+		this.beams.clear();
 		const t = this.sky;
-		const reach =
-			t === undefined ? smooth((this.level - TAP.reach[0]) / (TAP.reach[1] - TAP.reach[0])) : 0;
-		// As the group nears, the stars pulse together, quicker and quicker.
-		const pulse =
-			t === undefined
-				? 1 + 0.25 * reach * (0.5 + 0.5 * Math.sin(this.time * (4 + 5 * this.level)))
-				: 1;
+		// As the group nears, the stars reach for each other, and pulse together, quicker and quicker.
+		const reach = t === undefined ? rise(this.level, ...TAP.reach) : 0;
+		const pulse = 1 + 0.25 * reach * (0.5 + 0.5 * Math.sin(this.host.time * (4 + 5 * this.level)));
 		for (const s of this.stars) {
-			const twinkle = 0.8 + 0.2 * Math.sin(this.time * 2.6 + s.phase);
+			const twinkle = 0.8 + 0.2 * Math.sin(this.host.time * 2.6 + s.phase);
 			const grow = Math.min(1, s.age / 0.25) * (1 + 0.5 * s.flare) * pulse;
-			stars.put(
+			this.glows.add(
 				s.at,
-				s.phase + this.time * 0.3,
+				s.phase + this.host.time * 0.3,
 				s.size * grow,
 				s.size * grow,
 				s.colour,
@@ -429,15 +395,14 @@ export class Constellation implements Gathering {
 				0.8
 			);
 		}
-		if (t === undefined) {
-			if (reach > 0) this.reaching(lines, reach);
-		} else this.lines(lines, t);
-		stars.show();
-		lines.show();
+		if (t !== undefined) this.lines(t);
+		else if (reach > 0) this.reaching(reach);
+		this.glows.commit();
+		this.beams.commit();
 	}
 
 	/** Faint lines from each star to the nearest one lit before it, as the group nears. */
-	private reaching(lines: Lights, reach: number) {
+	private reaching(reach: number) {
 		const colour = new THREE.Color(SKY.line);
 		for (let i = 1; i < this.stars.length; i++) {
 			const a = this.stars[i];
@@ -452,7 +417,7 @@ export class Constellation implements Gathering {
 			}
 			if (!nearest) continue;
 			const angle = Math.atan2(nearest.at.y - a.at.y, nearest.at.x - a.at.x);
-			lines.put(
+			this.beams.add(
 				a.at,
 				angle,
 				distance,
@@ -464,11 +429,12 @@ export class Constellation implements Gathering {
 	}
 
 	/** The constellation's lines as they're drawn, shimmering, brighter where a note plays, gone as it parts. */
-	private lines(lines: Lights, t: number) {
+	private lines(t: number) {
 		const n = this.points.length;
 		const colour = new THREE.Color(SKY.line);
 		const fading = 1 - smooth((t - SKY.part) / 1.3);
-		const shimmer = ((t - this.done()) * 5) % n;
+		const done = this.done();
+		const shimmer = ((t - done) * 5) % n;
 		for (let i = 0; i < this.drawn; i++) {
 			const a = this.points[i];
 			const b = this.points[(i + 1) % n];
@@ -476,35 +442,32 @@ export class Constellation implements Gathering {
 			const round = Math.min(Math.abs(i - shimmer), n - Math.abs(i - shimmer));
 			const glow =
 				0.75 +
-				(this.closed ? 0.35 * Math.exp(-(round * round) / 3) : 0) +
+				(t >= done ? 0.35 * Math.exp(-(round * round) / 3) : 0) +
 				0.5 * Math.max(a.flare, b.flare);
 			const angle = Math.atan2(b.at.y - a.at.y, b.at.x - a.at.x);
-			lines.put(a.at, angle, a.at.distanceTo(b.at) * grow, SKY.width, colour, glow * fading);
+			this.beams.add(a.at, angle, a.at.distanceTo(b.at) * grow, SKY.width, colour, glow * fading);
 		}
 		// A glow round its creature while its constellation shines.
 		const critter = this.critter;
-		const done = this.done();
 		const halo = ramp(t, done, done + 0.6, SKY.part, SKY.part + 1.5);
 		if (critter && critter.mode === 'live' && halo > 0) {
 			const at = critter.position.clone().setZ(critter.position.z - 0.6);
 			const size = critter.group.scale.x * 1.7;
-			this.made().stars.put(at, 0, size, size, colour, halo * 0.5, 0);
+			this.glows.add(at, 0, size, size, colour, halo * 0.5);
 		}
 	}
 
-	hits(x: number, y: number) {
-		const t = this.sky;
-		if (t === undefined || t < SKY.lines || this.parted) return false;
-		// With every wave already running, a touch drops food as anywhere else.
-		if (this.waves.length >= WAVE.most) return false;
-		return this.nearest(x, y) !== undefined;
-	}
-
-	/** A touch on the constellation: its notes play along it from there, both ways, a wave of light. */
+	/**
+	 * A touch: true when it's on the constellation, whose notes play along it from there, both ways, a wave of light.
+	 * With every wave already running, a touch drops food as anywhere else.
+	 */
 	touch(x: number, y: number) {
-		const k = this.nearest(x, y);
-		if (k === undefined || this.waves.length >= WAVE.most) return;
-		this.waves.push({ from: k, time: 0, steps: 0 });
+		const t = this.sky!;
+		if (t < SKY.lines || t >= SKY.part || this.waves.length >= WAVE.most) return false;
+		const from = this.nearest(x, y);
+		if (from === undefined) return false;
+		this.waves.push({ from, time: 0, steps: 0 });
+		return true;
 	}
 
 	/** The star of the outline nearest a touch, if the touch is on a star or on a line drawn. */
@@ -530,34 +493,9 @@ export class Constellation implements Gathering {
 		return found;
 	}
 
-	/** The meshes, made the first time they're needed and kept while the world is open; in the scene while on. */
-	private made() {
-		if (!this.parts) {
-			const root = new THREE.Group();
-			const lines = new Lights(80, 'beam');
-			const stars = new Lights(96, 'glow');
-			root.add(lines.mesh, stars.mesh);
-			this.parts = { root, stars, lines };
-		}
-		if (!this.parts.root.parent) this.host.scene.add(this.parts.root);
-		return this.parts;
-	}
-
-	/** Nothing to show: out of the scene, so it costs nothing. */
-	private rest() {
-		this.parts?.root.removeFromParent();
-	}
-
 	dispose() {
-		this.stars = [];
-		this.points = [];
-		this.eyes = [];
-		this.critter = undefined;
-		if (!this.parts) return;
-		this.parts.stars.dispose();
-		this.parts.lines.dispose();
-		this.parts.root.removeFromParent();
-		this.parts = undefined;
+		this.beams.dispose();
+		this.glows.dispose();
 	}
 }
 
@@ -566,6 +504,6 @@ function segment(x: number, y: number, a: { x: number; y: number }, b: { x: numb
 	const dx = b.x - a.x;
 	const dy = b.y - a.y;
 	const length = dx * dx + dy * dy;
-	const t = length ? Math.min(1, Math.max(0, ((x - a.x) * dx + (y - a.y) * dy) / length)) : 0;
+	const t = length ? clamp01(((x - a.x) * dx + (y - a.y) * dy) / length) : 0;
 	return { distance: Math.hypot(a.x + dx * t - x, a.y + dy * t - y), t };
 }

@@ -1,12 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import ActionLink from '#lib/components/ActionLink.svelte';
 	import Icon from '#lib/components/Icon.svelte';
-	import LanguageSwitch from '#lib/components/LanguageSwitch.svelte';
 	import SiteHeader from '#lib/components/SiteHeader.svelte';
 	import { messages } from '#lib/i18n/index.ts';
 	import { pageSvg } from '#lib/paper/sheet.ts';
-	import { appPath } from '#lib/paths.ts';
 	import { siteHost } from '#lib/project.ts';
 	import { allSpecies, isWorld, worlds, type WorldId } from '#lib/worlds/index.ts';
 	import { speciesName } from '#lib/worlds/words.ts';
@@ -27,9 +24,6 @@
 	const shown = $derived(worlds.filter((w) => chosen.includes(w.id)));
 	const everyWorld = $derived(shown.length === worlds.length);
 	let copies = $state<Record<string, number>>(Object.fromEntries(allSpecies.map((s) => [s.id, 1])));
-	const total = $derived(
-		shown.reduce((sum, w) => sum + w.species.reduce((n, s) => n + copies[s.id], 0), 0)
-	);
 	const svgs = $derived(
 		Object.fromEntries(
 			shown.flatMap((w) =>
@@ -45,6 +39,7 @@
 			)
 		)
 	);
+	/** What's printed: each chosen sheet, as many times as asked for. */
 	const pages = $derived(
 		shown.flatMap((w) => w.species.flatMap((s) => Array.from({ length: copies[s.id] }, () => s.id)))
 	);
@@ -75,14 +70,7 @@
 </svelte:head>
 
 <div class="mx-auto max-w-7xl px-4 pb-20 sm:px-8 lg:px-10 print:hidden">
-	<SiteHeader href={appPath(data.locale)} label={t.home}>
-		<div class="flex items-center gap-2">
-			<LanguageSwitch locale={data.locale} />
-			<div class="hidden sm:block">
-				<ActionLink href={appPath(data.locale)} label={t.nav.open} icon="fish" size="small" />
-			</div>
-		</div>
-	</SiteHeader>
+	<SiteHeader locale={data.locale} />
 
 	<main id="main" class="pt-8 lg:pt-12">
 		<p class="text-sm font-bold tracking-wide text-muted uppercase">{t.app.sheets.eyebrow}</p>
@@ -90,8 +78,8 @@
 		<p class="mt-4 max-w-3xl text-lg text-muted">{t.app.sheets.intro}</p>
 		<p class="mt-3 max-w-3xl text-lg text-muted">{t.app.sheets.show}</p>
 		<div class="mt-6 flex flex-wrap items-center gap-3">
-			<button type="button" class={inkButton} disabled={total === 0} onclick={() => print()}>
-				<Icon name="printer" />{t.app.sheets.print(total)}
+			<button type="button" class={inkButton} disabled={!pages.length} onclick={() => print()}>
+				<Icon name="printer" />{t.app.sheets.print(pages.length)}
 			</button>
 		</div>
 
@@ -118,6 +106,7 @@
 				<h2 id={`world-${w.id}`} class="text-brand text-3xl sm:text-4xl">{t.worlds[w.id].name}</h2>
 				<ul class="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
 					{#each w.species as s (s.id)}
+						{@const name = speciesName(data.locale, s.id)}
 						<li class="rounded-3xl glass p-3">
 							<div
 								class="overflow-hidden rounded-2xl bg-white shadow-sm [&>svg]:h-auto [&>svg]:w-full"
@@ -126,14 +115,14 @@
 								{@html svgs[s.id]}
 							</div>
 							<div class="mt-3 flex items-center justify-between gap-3 px-1">
-								<h3 class="text-2xl">{speciesName(data.locale, s.id)}</h3>
+								<h3 class="text-2xl">{name}</h3>
 								<div class="flex items-center gap-1">
 									<button
 										type="button"
 										class="grid size-11 place-items-center rounded-full bg-white ring-1 ring-ink/15 disabled:opacity-40"
-										aria-label={t.app.sheets.fewer(speciesName(data.locale, s.id))}
+										aria-label={t.app.sheets.fewer(name)}
 										disabled={copies[s.id] === 0}
-										onclick={() => (copies[s.id] = Math.max(0, copies[s.id] - 1))}
+										onclick={() => copies[s.id]--}
 									>
 										<Icon name="minus" />
 									</button>
@@ -146,9 +135,9 @@
 									<button
 										type="button"
 										class="grid size-11 place-items-center rounded-full bg-white ring-1 ring-ink/15 disabled:opacity-40"
-										aria-label={t.app.sheets.more(speciesName(data.locale, s.id))}
+										aria-label={t.app.sheets.more(name)}
 										disabled={copies[s.id] === 30}
-										onclick={() => (copies[s.id] = Math.min(30, copies[s.id] + 1))}
+										onclick={() => copies[s.id]++}
 									>
 										<Icon name="plus" />
 									</button>

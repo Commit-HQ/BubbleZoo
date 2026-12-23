@@ -2,16 +2,19 @@
 // blizzard, a whirlpool), and when the whole group taps, the world's own wonder happens (fireflies and an owl,
 // the northern lights, a frogs' choir, a constellation). One child can't do it alone: the board is counted in
 // strips side by side, each strip can only get so busy, a finger's drag counts only in the strip it went down
-// in, and it takes several busy strips at once, so it takes children spread along the board. Counted over a few seconds, not only fingers down at the same moment, so a
-// board that sees two or three fingers at once works too. The group sees it coming (clouds gather, fireflies
-// light up where they tap), it bursts when they're enough, and then that gesture rests a while, so it stays a
-// treat. A grown-up sets how many children it takes, or turns it off (docs/decisions.md#made-together).
+// in, and it takes several busy strips at once, so it takes children spread along the board. Counted over a few
+// seconds, not only fingers down at the same moment, so a board that sees two or three fingers at once works too.
+// The group sees it coming (clouds gather, fireflies light up where they tap), it bursts when they're enough, and
+// then that gesture rests a while, so it stays a treat. A grown-up sets how many children it takes, or turns it off
+// (docs/decisions.md#made-together).
 //
 // When and how much is decided here, for the sea and every other world alike; what each world shows is its
 // engine's (src/lib/land/together and src/lib/sea/together.ts).
 
+import { clamp } from '#lib/maths.ts';
+
 /** The two things a group does together: dragging brings weather, tapping the world's wonder. */
-export const GESTURES = ['drag', 'tap'] as const;
+const GESTURES = ['drag', 'tap'] as const;
 export type Gesture = (typeof GESTURES)[number];
 
 /** How many children it takes, as a grown-up chose, or none: then nothing is made together. */
@@ -25,34 +28,34 @@ export const SENSITIVITY: Sensitivity = 'medium';
 export const STRIPS = 6;
 
 /** How fast a strip calms down when no one touches it there: the seconds it takes to lose half. */
-export const HALF_LIFE = 2.5;
+const HALF_LIFE = 2.5;
 
 /**
  * How much makes a strip as busy as it counts: taps, or how far fingers dragged there, in screen heights. A child
  * tapping three times a second or scribbling hard keeps about one strip full, and one child drumming with both
  * hands across three strips would have to keep up more than seven taps a second.
  */
-export const FULL: Record<Gesture, number> = { tap: 9, drag: 2 };
+const FULL: Record<Gesture, number> = { tap: 9, drag: 2 };
 
 /** How many full strips' worth fill the measure, for each choice: a few children, about half a group, all. */
-export const NEEDED: Record<Exclude<Sensitivity, 'off'>, number> = {
+const NEEDED: Record<Exclude<Sensitivity, 'off'>, number> = {
 	easy: 1.5,
 	medium: 2.5,
 	hard: 4
 };
 
 /** How fast the level the world shows follows the group, a share a second: slowly up, so it builds, and down. */
-export const RISE = 0.3;
+const RISE = 0.3;
 export const FALL = 0.12;
 
 /**
  * How far the group must have got before the world shows it, so one child feeding the creatures doesn't darken the
  * world: the world sees 0 up to here, and 1 when it bursts. A tap's own piece (a firefly) shows from the first tap.
  */
-export const QUIET = 0.25;
+const QUIET = 0.25;
 
 /** How fast the other gesture's build-up fades while one bursts, a share a second. */
-export const YIELD = 0.35;
+const YIELD = 0.35;
 
 /** The level a world shows for how far the group has got. */
 export const shown = (level: number) => Math.max(0, (level - QUIET) / (1 - QUIET));
@@ -69,7 +72,8 @@ const DRAG_STEP = 60;
 /**
  * What a world does when its children act together, for one gesture: it shows the group gathering, and bursts
  * when they're enough. Each world makes one for each gesture when it opens, and it lives as long as the world is
- * on the screen. Positions are in the screen's pixels, from its top left corner.
+ * on the screen. A burst always runs to its end, unless the world closes in the middle of it (`dispose`): until
+ * then, it's only updated and touched. Positions are in the screen's pixels, from its top left corner.
  */
 export interface Gathering {
 	/**
@@ -84,14 +88,15 @@ export interface Gathering {
 	burst(): void;
 	/** Every frame while it bursts: false once it's over and the world is calm again. */
 	update(dt: number): boolean;
-	/** Whether a touch is on something of it while it bursts; then it gets the touch instead of the world. */
-	hits?(x: number, y: number): boolean;
-	touch?(x: number, y: number): void;
+	/** A touch on the screen while it bursts: true when something of it took it, instead of the world. */
+	touch?(x: number, y: number): boolean;
+	/** Makes what each burst makes anew, in a stand-in for the world, where no one sees or hears it (board.ts). */
+	rehearse?(host: unknown): void;
 	dispose(): void;
 }
 
 /** How busy each strip of the board is, for each gesture: it rises with every touch and calms down by itself. */
-export class Measure {
+class Measure {
 	readonly heat: Record<Gesture, number[]> = {
 		drag: Array(STRIPS).fill(0),
 		tap: Array(STRIPS).fill(0)
@@ -99,7 +104,7 @@ export class Measure {
 
 	/** A touch at `across`, 0 at the left edge of the board and 1 at the right, worth `amount`. */
 	add(gesture: Gesture, across: number, amount: number) {
-		const strip = Math.min(STRIPS - 1, Math.max(0, Math.floor(across * STRIPS)));
+		const strip = clamp(Math.floor(across * STRIPS), 0, STRIPS - 1);
 		this.heat[gesture][strip] += amount;
 	}
 
@@ -148,17 +153,11 @@ export class Together {
 	private dragged = 0;
 
 	constructor(
-		private gatherings: Record<Gesture, Gathering>,
+		/** What the world shows for each gesture; a land world's come once they're loaded. */
+		public gatherings: Record<Gesture, Gathering>,
 		/** Keeps the world's own big happenings away for so many seconds from now. */
-		private readonly hush: (seconds: number) => void = () => {}
+		private readonly hush: (seconds: number) => void
 	) {}
-
-	/** Uses a world's own gatherings from now on, letting go of those it had. */
-	use(gatherings: Record<Gesture, Gathering>) {
-		if (this.bursting) this.end(this.bursting);
-		for (const gesture of GESTURES) this.gatherings[gesture].dispose();
-		this.gatherings = gatherings;
-	}
 
 	/** Whether touches count now for a gesture: not while anything bursts, and not while it rests. */
 	private counting(gesture: Gesture) {
@@ -262,7 +261,7 @@ export class Together {
 	hold(gesture: Gesture, level?: number) {
 		if (level === undefined) delete this.held[gesture];
 		else {
-			this.held[gesture] = Math.min(0.99, Math.max(0, level));
+			this.held[gesture] = clamp(level, 0, 0.99);
 			this.level[gesture] = this.held[gesture];
 			this.resting[gesture] = 0;
 		}
@@ -270,11 +269,12 @@ export class Together {
 
 	/** A touch on the screen: true when what bursts took it. */
 	touch(x: number, y: number) {
-		if (!this.bursting) return false;
-		const gathering = this.gatherings[this.bursting];
-		if (!gathering.touch || !gathering.hits?.(x, y)) return false;
-		gathering.touch(x, y);
-		return true;
+		return (this.bursting && this.gatherings[this.bursting].touch?.(x, y)) ?? false;
+	}
+
+	/** Makes what each burst makes anew in a stand-in for the world (board.ts: `rehearse`). */
+	rehearse(host: unknown) {
+		for (const gesture of GESTURES) this.gatherings[gesture].rehearse?.(host);
 	}
 
 	dispose() {

@@ -3,6 +3,7 @@
 // a lamp off to one side, yellow light) so that white paper turns white and the crayons look vivid. No browser
 // and no DOM: it runs in a Web Worker and in Node (for tests).
 
+import { clamp, clamp01 } from '#lib/maths.ts';
 import { AR } from './aruco/aruco.js';
 import type { Pt } from './art.ts';
 import { apply, homography, type Homography } from './homography.ts';
@@ -10,7 +11,7 @@ import { ART, DICTIONARY, markerCorners, markerOf, NAME, PAGE } from './sheet.ts
 
 export type Frame = { width: number; height: number; data: Uint8ClampedArray };
 
-export type Found = {
+type Found = {
 	speciesIndex: number;
 	/** How many of the sheet's markers were found (1–4). */
 	markers: number;
@@ -25,24 +26,25 @@ type Detector = { detect(image: Frame): Marker[] };
 
 let detector: Detector | undefined;
 
-/** Finds a sheet in the image. `species` is the number of species (higher marker IDs are ignored). */
-export function findPage(frame: Frame, species: number): Found | undefined {
+/** Finds a sheet in the image, of a species that's `known` by its number: other markers aren't one of ours. */
+export function findPage(
+	frame: Frame,
+	known: (speciesIndex: number) => boolean
+): Found | undefined {
 	detector ??= new AR.Detector({
 		dictionaryName: DICTIONARY,
 		maxHammingDistance: 2
 	}) as unknown as Detector;
-	const markers = detector
-		.detect(frame)
-		.filter((m) => m.id < species * 4 && m.hammingDistance <= 2);
-	if (!markers.length) return undefined;
 	const groups = new Map<number, Map<number, Marker>>();
-	for (const marker of markers) {
+	for (const marker of detector.detect(frame)) {
 		const { speciesIndex, corner } = markerOf(marker.id);
+		if (!known(speciesIndex)) continue;
 		const group = groups.get(speciesIndex) ?? new Map<number, Marker>();
-		const known = group.get(corner);
-		if (!known || known.hammingDistance > marker.hammingDistance) group.set(corner, marker);
+		const other = group.get(corner);
+		if (!other || other.hammingDistance > marker.hammingDistance) group.set(corner, marker);
 		groups.set(speciesIndex, group);
 	}
+	if (!groups.size) return undefined;
 	const [speciesIndex, group] = [...groups.entries()].sort((a, b) => b[1].size - a[1].size)[0];
 	let chosen = [...group.values()];
 	let h = solve(chosen);
@@ -98,8 +100,8 @@ function markerError(h: Homography, marker: Marker) {
 function sampler(frame: Frame) {
 	const { width, height, data } = frame;
 	return (x: number, y: number, out: number[]) => {
-		x = Math.min(width - 1.001, Math.max(0, x - 0.5));
-		y = Math.min(height - 1.001, Math.max(0, y - 0.5));
+		x = clamp(x - 0.5, 0, width - 1.001);
+		y = clamp(y - 0.5, 0, height - 1.001);
 		const x0 = Math.floor(x);
 		const y0 = Math.floor(y);
 		const tx = x - x0;
@@ -128,7 +130,7 @@ function warp(
 	const [ax, ay] = apply(h, [mm.x, mm.y]);
 	const [bx, by] = apply(h, [mm.x + mm.w, mm.y]);
 	const density = Math.hypot(bx - ax, by - ay) / w;
-	const ss = Math.max(1, Math.min(3, Math.round(density / 1.2)));
+	const ss = clamp(Math.round(density / 1.2), 1, 3);
 	const out = new Uint8ClampedArray(w * hgt * 4);
 	const acc = [0, 0, 0];
 	for (let y = 0; y < hgt; y++) {
@@ -155,7 +157,14 @@ function warp(
 
 const luma = (r: number, g: number, b: number) => 0.299 * r + 0.587 * g + 0.114 * b;
 
-/** The paper's colour, from strips by the sheet's left and right edges, where there's no drawing or text. */
+/** The middle of a few colours, each its red, green and blue. */
+const average = (colours: number[][]) =>
+	[0, 1, 2].map((c) => colours.reduce((sum, colour) => sum + colour[c], 0) / colours.length);
+
+/**
+ * The paper's colour, from strips by the sheet's left and right edges, where there's no drawing or text; a light grey
+ * when too little of them is in the picture.
+ */
 function paperFromMargins(frame: Frame, h: Homography) {
 	const sample = sampler(frame);
 	const samples: number[][] = [];
@@ -168,52 +177,51 @@ function paperFromMargins(frame: Frame, h: Homography) {
 			samples.push(acc);
 		}
 	}
-	if (samples.length < 6) return undefined;
+	if (samples.length < 6) return [235, 235, 235];
 	samples.sort((a, b) => luma(b[0], b[1], b[2]) - luma(a[0], a[1], a[2]));
-	const bright = samples.slice(0, Math.max(3, Math.floor(samples.length * 0.5)));
-	return [0, 1, 2].map((c) => bright.reduce((sum, s) => sum + s[c], 0) / bright.length);
+	return average(samples.slice(0, Math.max(3, Math.floor(samples.length * 0.5))));
 }
 
+// The last touch on a flat picture, as from a good scanner: slightly stronger colours, a deeper black, and paper
+// that's almost white.
+const BOOST = 1.3;
+const curve = (v: number) => clamp01((v - 0.06) / 0.92);
+const WHITE = [247, 247, 244];
+
 /**
- * Evens out the paper: finds the paper's colour cell by cell (bright pixels that aren't a printed line), gives
- * cells covered in crayon the paper of their neighbours, and divides every pixel by the paper's colour there.
+ * Evens out the paper: finds its colour cell by cell (the brightest pixels), gives cells covered in crayon the paper
+ * of their neighbours, and divides every pixel by the paper's colour there. `reference` is the paper's colour in the
+ * sheet's margins.
  */
-function flatten(picture: Frame, ink: Uint8Array | undefined, global: number[] | undefined) {
+function flatten(picture: Frame, reference: number[]): Frame {
 	const { width, height, data } = picture;
 	const cell = 40;
 	const gx = Math.ceil(width / cell);
 	const gy = Math.ceil(height / cell);
-	const grid: (number[] | undefined)[] = new Array(gx * gy).fill(undefined);
-	const values: { l: number; r: number; g: number; b: number }[] = [];
-	const reference = global ?? [235, 235, 235];
+	let grid: (number[] | undefined)[] = new Array(gx * gy).fill(undefined);
+	/** Some of a cell's pixels: red, green and blue, and how bright. */
+	const values: number[][] = [];
 	const refLuma = luma(reference[0], reference[1], reference[2]);
 	for (let cy = 0; cy < gy; cy++) {
 		for (let cx = 0; cx < gx; cx++) {
 			values.length = 0;
 			for (let y = cy * cell; y < Math.min(height, (cy + 1) * cell); y += 2) {
 				for (let x = cx * cell; x < Math.min(width, (cx + 1) * cell); x += 2) {
-					const i = y * width + x;
-					if (ink?.[i]) continue;
-					const r = data[i * 4];
-					const g = data[i * 4 + 1];
-					const b = data[i * 4 + 2];
-					values.push({ l: luma(r, g, b), r, g, b });
+					const i = (y * width + x) * 4;
+					const [r, g, b] = [data[i], data[i + 1], data[i + 2]];
+					values.push([r, g, b, luma(r, g, b)]);
 				}
 			}
 			if (values.length < 40) continue;
-			values.sort((a, b) => b.l - a.l);
-			const top = values.slice(0, Math.max(8, Math.floor(values.length * 0.2)));
-			const r = top.reduce((s, v) => s + v.r, 0) / top.length;
-			const g = top.reduce((s, v) => s + v.g, 0) / top.length;
-			const b = top.reduce((s, v) => s + v.b, 0) / top.length;
-			const l = luma(r, g, b);
+			values.sort((a, b) => b[3] - a[3]);
+			const [r, g, b] = average(values.slice(0, Math.max(8, Math.floor(values.length * 0.2))));
 			// Paper is bright, with little colour compared with the paper in the margins; anything else is crayon.
 			const tint = Math.max(
 				Math.abs(r / reference[0] - g / reference[1]),
 				Math.abs(g / reference[1] - b / reference[2]),
 				Math.abs(r / reference[0] - b / reference[2])
 			);
-			if (l > refLuma * 0.62 && tint < 0.14) grid[cy * gx + cx] = [r, g, b];
+			if (luma(r, g, b) > refLuma * 0.62 && tint < 0.14) grid[cy * gx + cx] = [r, g, b];
 		}
 	}
 	// Fill the grid's holes from their neighbours; with no paper anywhere, use the paper from the sheet's margins.
@@ -237,49 +245,33 @@ function flatten(picture: Frame, ink: Uint8Array | undefined, global: number[] |
 					const v = grid[(cy + dy) * gx + (cx + dx)];
 					if (cx + dx >= 0 && cy + dy >= 0 && cx + dx < gx && cy + dy < gy && v) around.push(v);
 				}
-				if (around.length)
-					next[cy * gx + cx] = [0, 1, 2].map(
-						(c) => around.reduce((s, v) => s + v[c], 0) / around.length
-					);
+				if (around.length) next[cy * gx + cx] = average(around);
 			}
 		}
-		grid.splice(0, grid.length, ...next);
+		grid = next;
 	}
 	const paper = grid as number[][];
 	const out = new Uint8ClampedArray(data.length);
+	const flat = [0, 0, 0];
 	for (let y = 0; y < height; y++) {
-		const fy = Math.min(gy - 1, Math.max(0, (y + 0.5) / cell - 0.5));
+		const fy = clamp((y + 0.5) / cell - 0.5, 0, gy - 1);
 		const y0 = Math.floor(fy);
 		const y1 = Math.min(gy - 1, y0 + 1);
 		const ty = fy - y0;
 		for (let x = 0; x < width; x++) {
-			const fx = Math.min(gx - 1, Math.max(0, (x + 0.5) / cell - 0.5));
+			const fx = clamp((x + 0.5) / cell - 0.5, 0, gx - 1);
 			const x0 = Math.floor(fx);
 			const x1 = Math.min(gx - 1, x0 + 1);
 			const tx = fx - x0;
 			const i = (y * width + x) * 4;
-			let r = 0;
-			let g = 0;
-			let b = 0;
 			for (let c = 0; c < 3; c++) {
 				const p =
 					(paper[y0 * gx + x0][c] * (1 - tx) + paper[y0 * gx + x1][c] * tx) * (1 - ty) +
 					(paper[y1 * gx + x0][c] * (1 - tx) + paper[y1 * gx + x1][c] * tx) * ty;
-				const v = Math.min(1, data[i + c] / Math.max(30, p));
-				if (c === 0) r = v;
-				else if (c === 1) g = v;
-				else b = v;
+				flat[c] = Math.min(1, data[i + c] / Math.max(30, p));
 			}
-			// Slightly stronger colours and a deeper black, as from a good scanner.
-			const l = 0.299 * r + 0.587 * g + 0.114 * b;
-			const boost = 1.3;
-			r = l + (r - l) * boost;
-			g = l + (g - l) * boost;
-			b = l + (b - l) * boost;
-			const curve = (v: number) => Math.min(1, Math.max(0, (v - 0.06) / 0.92));
-			out[i] = curve(r) * 247;
-			out[i + 1] = curve(g) * 247;
-			out[i + 2] = curve(b) * 244;
+			const l = luma(flat[0], flat[1], flat[2]);
+			for (let c = 0; c < 3; c++) out[i + c] = curve(l + (flat[c] - l) * BOOST) * WHITE[c];
 			out[i + 3] = 255;
 		}
 	}
@@ -304,7 +296,7 @@ function nameOf(crop: Frame): Frame | undefined {
 		for (let x = 0; x < width; x++) {
 			const i = y * width + x;
 			const l = lumas[i] / paper;
-			const alpha = Math.min(1, Math.max(0, (0.72 - l) / 0.3));
+			const alpha = clamp01((0.72 - l) / 0.3);
 			if (alpha > 0.5) {
 				ink++;
 				x0 = Math.min(x0, x);
@@ -334,11 +326,8 @@ function nameOf(crop: Frame): Frame | undefined {
 	return { width: w, height: h, data: trimmed };
 }
 
-export type Extracted = { picture: Frame; name?: Frame };
-
 /** Makes the creature's texture (1000 × 560) and the name's picture from a photo and the sheet found in it. */
-export function extract(frame: Frame, found: Found, ink?: Uint8Array): Extracted {
-	const global = paperFromMargins(frame, found.h);
+export function extract(frame: Frame, found: Found) {
 	const raw = warp(
 		frame,
 		found.h,
@@ -346,7 +335,7 @@ export function extract(frame: Frame, found: Found, ink?: Uint8Array): Extracted
 		ART.w,
 		ART.h
 	);
-	const picture = flatten(raw, ink, global);
+	const picture = flatten(raw, paperFromMargins(frame, found.h));
 	const nameCrop = warp(
 		frame,
 		found.h,

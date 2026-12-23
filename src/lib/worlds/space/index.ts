@@ -12,8 +12,8 @@ export const space: LandWorld = {
 		sky: {
 			top: '#070a26',
 			horizon: '#2b1a5c',
-			stars: 1.6,
-			sun: { x: 0.82, y: 0.17, colour: '#fff1c4', size: 0.034 }
+			sun: { x: 0.82, y: 0.17, colour: '#fff1c4', size: 0.034 },
+			stars: 1
 		},
 		fog: '#1a1440',
 		// Fewer ringed planets than kinds of planet, so the ringed planet that a child coloured stands out.

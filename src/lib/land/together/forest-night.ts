@@ -10,9 +10,12 @@
 // the day back as it was.
 
 import * as THREE from 'three';
+import { free } from '#lib/engine/cutouts.ts';
+import { onPlane, pixels } from '#lib/engine/view.ts';
+import { between, ramp, rise, smooth } from '#lib/maths.ts';
 import { twinkle } from '#lib/media/sound.ts';
 import type { Gathering } from '#lib/worlds/together.ts';
-import { between, glow, onPlane, pixels, ramp, smooth, type Host } from '../happenings.ts';
+import { glow, type Host } from '../happenings.ts';
 import { Kind } from '../particles.ts';
 import { GROUND } from '../scenery.ts';
 import { Fireflies } from './forest-fireflies.ts';
@@ -78,35 +81,34 @@ function moonShape() {
 	const halo = glow('#fff1c0', 6, 0.45);
 	halo.position.z = -0.3;
 	group.add(halo);
-	return { group, paints: [material, crater, halo.material as THREE.Material], halo };
+	group.renderOrder = -0.6;
+	group.visible = false;
+	return { group, paints: [material, crater], halo };
 }
 
 export class Night implements Gathering {
 	private readonly fireflies: Fireflies;
 	/** How dark it is now, of the dusk or the night. */
 	private night = 0;
-	/** Seconds into the burst, or -1 when it isn't bursting. */
-	private time = -1;
+	/** Seconds into the burst. */
+	private time = 0;
 	private from = 0;
-	private moon: ReturnType<typeof moonShape> | undefined;
-	private moonFrom = new THREE.Vector3();
-	private moonTo = new THREE.Vector3();
+	private readonly moon = moonShape();
+	private readonly moonFrom = new THREE.Vector3();
+	private readonly moonTo = new THREE.Vector3();
 	private owl: Owl | undefined;
-	private steps = { branch: false, owlIn: false, owlOut: false, chirps: false };
 	private spawn = 0;
 	private level = 0;
 	private lastNote = -9;
-	private clock = 0;
 
 	constructor(private readonly host: Host) {
 		this.fireflies = new Fireflies(host);
+		host.scene.add(this.moon.group);
 	}
 
 	gather(dt: number, level: number) {
-		if (this.time >= 0) this.end();
 		this.level = level;
 		if (level <= 0 && this.night <= 0 && !this.fireflies.count) return;
-		this.clock += dt;
 		// Dusk follows the gathering, slowly, and goes again as it falls.
 		this.night += (level * DUSK - this.night) * Math.min(1, dt * 1.2);
 		if (this.night < 0.002) this.night = 0;
@@ -128,84 +130,70 @@ export class Night implements Gathering {
 			speed: 1.2,
 			life: 0.7
 		});
-		if (this.clock - this.lastNote > NOTES.every) {
-			this.lastNote = this.clock;
+		if (this.host.time - this.lastNote > NOTES.every) {
+			this.lastNote = this.host.time;
 			const step = NOTES.from + Math.floor(this.level * NOTES.steps);
 			this.host.hear(() => glimmer(step));
 		}
 	}
 
+	rehearse(host: Host) {
+		const perch = findPerch(host);
+		if (perch) new Owl(host, perch);
+	}
+
 	burst() {
-		if (this.time >= 0) this.end();
 		this.time = 0;
 		this.from = this.night;
-		this.steps = { branch: false, owlIn: false, owlOut: false, chirps: false };
-		const perch = findPerch(this.host);
-		if (perch) this.owl = new Owl(this.host, perch);
+		const { host } = this;
+		const perch = findPerch(host);
+		if (perch) {
+			// The owl's branch grows, it flies in, sits a while, and flies off.
+			const owl = new Owl(host, perch);
+			this.owl = owl;
+			host.later(BRANCH_AT, () => owl.grow());
+			host.later(OWL_IN, () => owl.arrive());
+			host.later(OWL_OUT, () => owl.leave());
+		}
 		this.raiseMoon();
-		this.host.hear(twinkle);
+		host.hear(twinkle);
+		host.later(CHIRPS_AT, () => host.hear(chirps));
 	}
 
 	update(dt: number) {
 		this.time += dt;
-		this.clock += dt;
 		const t = this.time;
 
 		// Night falls, deep, and the dawn brings the day back.
-		this.night =
-			(this.from + (1 - this.from) * smooth(t / FALL)) *
-			(1 - smooth((t - DAWN[0]) / (DAWN[1] - DAWN[0])));
+		this.night = (this.from + (1 - this.from) * smooth(t / FALL)) * (1 - rise(t, DAWN[0], DAWN[1]));
 		this.host.mood.set(MOOD, { night: this.night });
 
 		// The moon comes up from behind the hills, and sinks again at dawn.
-		if (this.moon) {
-			const up = smooth((t - MOONRISE[0]) / (MOONRISE[1] - MOONRISE[0]));
-			const down = smooth((t - MOONSET[0]) / (MOONSET[1] - MOONSET[0]));
-			this.moon.group.position.lerpVectors(this.moonFrom, this.moonTo, up * (1 - down * 0.45));
-			const shown = 1 - down;
-			for (const paint of this.moon.paints) paint.opacity = shown;
-			this.moon.halo.material.opacity = 0.45 * shown * (0.92 + 0.08 * Math.sin(this.clock * 1.3));
-			this.moon.group.visible = shown > 0.001;
-		}
+		const { group, paints, halo } = this.moon;
+		const up = rise(t, MOONRISE[0], MOONRISE[1]);
+		const down = rise(t, MOONSET[0], MOONSET[1]);
+		group.position.lerpVectors(this.moonFrom, this.moonTo, up * (1 - down * 0.45));
+		const shown = 1 - down;
+		for (const paint of paints) paint.opacity = shown;
+		halo.material.opacity = 0.45 * shown * (0.92 + 0.08 * Math.sin(this.host.time * 1.3));
+		group.visible = shown > 0.001;
 
 		// Fireflies light up all over the clearing, and go out at dawn.
 		const wanted = NIGHT_FLIES * ramp(t, 0, 3.5, FLIES_UNTIL - 1, FLIES_UNTIL);
 		if (this.fireflies.count < wanted)
 			this.wake(dt, 70, { life: between(6, 10), size: between(0.3, 0.5) });
-		this.fireflies.update(dt, 1 - smooth((t - DAWN[0]) / (DAWN[1] - DAWN[0] - 1)));
+		this.fireflies.update(dt, 1 - rise(t, DAWN[0], DAWN[1] - 1));
 
-		// The owl's branch grows, it flies in, sits a while, and flies off.
-		if (this.owl) {
-			if (!this.steps.branch && t >= BRANCH_AT) {
-				this.steps.branch = true;
-				this.owl.grow();
-			}
-			if (!this.steps.owlIn && t >= OWL_IN) {
-				this.steps.owlIn = true;
-				this.owl.arrive();
-			}
-			if (!this.steps.owlOut && t >= OWL_OUT) {
-				this.steps.owlOut = true;
-				this.owl.leave();
-			}
-			if (!this.owl.update(dt, this.night)) this.dropOwl();
+		if (this.owl && !this.owl.update(dt, this.night)) {
+			this.owl.dispose();
+			this.owl = undefined;
 		}
-		if (!this.steps.chirps && t >= CHIRPS_AT) {
-			this.steps.chirps = true;
-			this.host.hear(() => chirps());
-		}
-
-		if (t < LENGTH) return true;
-		this.end();
-		return false;
+		// By now the owl and the moon have gone, and the last fireflies went dark at dawn.
+		return t < LENGTH;
 	}
 
-	hits(x: number, y: number) {
-		return this.owl?.hits(x, y) ?? false;
-	}
-
-	touch() {
-		this.owl?.touch();
+	touch(x: number, y: number) {
+		return this.owl?.touch(x, y) ?? false;
 	}
 
 	/** Fireflies waking up here and there in the clearing and among the trees, up to `rate` a second. */
@@ -221,50 +209,20 @@ export class Night implements Gathering {
 			);
 			this.fireflies.add(at, { ...look, rise: 0.05 });
 		}
-		this.spawn = Math.max(this.spawn, -1);
 	}
 
 	/** The moon, on the other side of the sky from where the sun will come back, low behind the hills. */
 	private raiseMoon() {
-		this.dropMoon();
 		const { width, height } = this.host.screen();
-		const across = this.host.sky.uniforms.uSun.value.x > 0.5 ? MOON.left : 1 - MOON.left;
+		const across = this.host.world.scene.sky.sun.x > 0.5 ? MOON.left : 1 - MOON.left;
 		this.moonFrom.copy(onPlane(this.host, across * width, MOON.rise * height, MOON.z));
 		this.moonTo.copy(onPlane(this.host, across * width, MOON.high * height, MOON.z));
-		this.moon = moonShape();
 		this.moon.group.scale.setScalar((MOON.radius * height) / pixels(this.host, this.moonTo));
-		this.moon.group.position.copy(this.moonFrom);
-		this.moon.group.renderOrder = -0.6;
-		this.host.scene.add(this.moon.group);
-	}
-
-	private dropMoon() {
-		if (!this.moon) return;
-		this.moon.group.traverse((object) => {
-			if (object instanceof THREE.Mesh) object.geometry.dispose();
-		});
-		for (const paint of this.moon.paints) paint.dispose();
-		this.moon.group.removeFromParent();
-		this.moon = undefined;
-	}
-
-	private dropOwl() {
-		this.owl?.dispose();
-		this.owl = undefined;
-	}
-
-	/** The night is over, or was cut short: everything of it goes, and the day is as it was. */
-	private end() {
-		this.time = -1;
-		this.night = 0;
-		this.host.mood.clear(MOOD);
-		this.dropMoon();
-		this.dropOwl();
-		this.fireflies.clear();
 	}
 
 	dispose() {
-		this.end();
 		this.fireflies.dispose();
+		this.owl?.dispose();
+		free(this.moon.group);
 	}
 }

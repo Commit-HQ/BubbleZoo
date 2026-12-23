@@ -4,7 +4,7 @@
 // tap, a constellation: a star lights where each finger lands, and then the stars fly to the outline of a
 // child's creature and are joined into its constellation, big across the sky (space-constellation.ts). It's
 // always night in space, so both are made of light: streaks, glows and stars, a few draw calls for all of them
-// (space-light.ts), with soft sounds of their own (space-sounds.ts).
+// (src/lib/engine/lights.ts), with soft sounds of their own (space-sounds.ts).
 
 import type { Gathering, Gesture } from '#lib/worlds/together.ts';
 import type { Host } from '../happenings.ts';

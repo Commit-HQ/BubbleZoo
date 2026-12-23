@@ -9,16 +9,17 @@
 // keeps to the middle of the sea, and a creature's own wall still holds (creature.ts, `keepInWater`).
 
 import * as THREE from 'three';
+import { free } from '#lib/engine/cutouts.ts';
+import { Dots } from '#lib/engine/dots.ts';
+import { between, clamp, ease, rise, smooth } from '#lib/maths.ts';
 import { whirl } from '#lib/media/sound.ts';
 import { ROOMS } from '#lib/worlds/room.ts';
 import type { Gathering } from '#lib/worlds/together.ts';
 import type { Creature } from './creature.ts';
 import { Kind } from './fx.ts';
 import type { Sea } from './together.ts';
-import { Dots } from './together-dots.ts';
 import { bloops, swirling } from './together-sound.ts';
 import { FLOOR, SURFACE, water } from './water.ts';
-import { between, clamp01, ease, smooth } from '#lib/maths.ts';
 
 const random = Math.random;
 
@@ -89,9 +90,10 @@ function ring(a: number, r: number, y: number, out: THREE.Vector3) {
 
 /**
  * A point of the funnel, at angle `a` and height `t` (0 at the bottom, 1 at the top), `size` of the full
- * whirlpool: a smaller one is narrower and shorter, about the middle of the sea.
+ * whirlpool: a smaller one is narrower and shorter, about the middle of the sea. `outward` is how far out from the
+ * middle, 1 on the funnel itself.
  */
-function funnel(a: number, t: number, size: number, out: THREE.Vector3, outward = 1) {
+function funnel(a: number, t: number, size: number, outward: number, out: THREE.Vector3) {
 	const middle = (TOP + BOTTOM) / 2;
 	const y = middle + (BOTTOM + (TOP - BOTTOM) * t - middle) * (0.45 + 0.55 * size);
 	return ring(a, funnelRadius(t) * (0.35 + 0.65 * size) * outward, y, out);
@@ -222,10 +224,9 @@ function bodyGeometry() {
 	return geometry;
 }
 
-/** What the whirlpool shows, made the first time it's needed and kept, out of the sea while it's calm. */
+/** What the whirlpool shows, made the first time it's needed and kept, hidden while the sea is calm. */
 class Look {
-	readonly streaks: THREE.Mesh;
-	readonly body: THREE.Mesh;
+	readonly group = new THREE.Group();
 	readonly dots: Dots;
 	readonly uniforms = {
 		uTime: water.uTime,
@@ -240,41 +241,35 @@ class Look {
 		uAmount: { value: 0 }
 	};
 
-	constructor(material: THREE.Material) {
+	constructor({ scene, effects }: Sea) {
 		const options = {
 			transparent: true,
 			depthWrite: false,
 			blending: THREE.AdditiveBlending,
 			side: THREE.DoubleSide
 		};
-		this.streaks = new THREE.Mesh(
-			streakGeometry(),
-			new THREE.ShaderMaterial({ ...streaks, uniforms: this.uniforms, ...options })
-		);
-		this.body = new THREE.Mesh(
-			bodyGeometry(),
-			new THREE.ShaderMaterial({ ...body, uniforms: this.bodyUniforms, ...options })
-		);
-		for (const mesh of [this.streaks, this.body]) {
+		for (const mesh of [
+			new THREE.Mesh(
+				streakGeometry(),
+				new THREE.ShaderMaterial({ ...streaks, uniforms: this.uniforms, ...options })
+			),
+			new THREE.Mesh(
+				bodyGeometry(),
+				new THREE.ShaderMaterial({ ...body, uniforms: this.bodyUniforms, ...options })
+			)
+		]) {
 			mesh.frustumCulled = false;
 			mesh.renderOrder = 1;
+			this.group.add(mesh);
 		}
-		this.dots = new Dots(BUBBLES + EDDIES * EDDY + SAND + DIZZY_STARS, material);
-	}
-
-	show(scene: THREE.Scene, shown: boolean) {
-		for (const object of [this.streaks, this.body, this.dots.points])
-			if (shown && !object.parent) scene.add(object);
-			else if (!shown) object.removeFromParent();
+		this.dots = new Dots(BUBBLES + EDDIES * EDDY + SAND + DIZZY_STARS, effects.material);
+		this.group.add(this.dots.points);
+		scene.add(this.group);
 	}
 
 	dispose() {
-		for (const mesh of [this.streaks, this.body]) {
-			mesh.removeFromParent();
-			mesh.geometry.dispose();
-			(mesh.material as THREE.Material).dispose();
-		}
 		this.dots.dispose();
+		free(this.group);
 	}
 }
 
@@ -307,8 +302,6 @@ const tmp2 = new THREE.Vector3();
 
 export class Whirlpool implements Gathering {
 	private look: Look | undefined;
-	/** Whether any of it is in the sea now. */
-	private showing = false;
 	/** How much of the full whirlpool shows, 0 to 1. */
 	private size = 0;
 	private spin = 0;
@@ -317,12 +310,10 @@ export class Whirlpool implements Gathering {
 	private readonly sand: Grain[] = [];
 	private rushes = 0;
 	/** The burst: how long it has been going, how full it was when it began, and the creatures riding it. */
-	private bursting = false;
 	private time = 0;
 	private from = 0;
 	private turned = 0;
 	private readonly rides = new Map<Creature, Ride>();
-	private heard = { whirl: false, bloops: false };
 
 	constructor(private readonly host: Sea) {
 		for (let i = 0; i < BUBBLES; i++)
@@ -345,8 +336,6 @@ export class Whirlpool implements Gathering {
 	}
 
 	gather(dt: number, level: number) {
-		// A burst cut short (another one began) ends here, at once.
-		if (this.bursting) this.finish();
 		const size = level * GATHERED;
 		if (size > 0.01 && this.rushes < RUSHES.length && level >= RUSHES[this.rushes]) {
 			const gain = 0.025 + 0.015 * this.rushes++;
@@ -363,50 +352,42 @@ export class Whirlpool implements Gathering {
 	}
 
 	burst() {
-		this.bursting = true;
 		this.time = 0;
 		this.from = this.size;
 		this.turned = 0;
-		this.heard = { whirl: false, bloops: false };
-		this.board();
-		this.host.hear(() => swirling(LET_GO + 1, 0.06, WIND, LET_GO - UNWIND + 1));
+		const { host } = this;
+		host.hear(() => swirling(LET_GO + 1, 0.06, WIND, LET_GO - UNWIND + 1));
+		host.later(UNWIND, () => host.hear(whirl));
+		host.later(UNWIND + 0.6, () => {
+			host.hear(() => bloops(14, 3));
+			// The whirlpool's last bubbles, from the sand up its middle.
+			for (let i = 0; i < 40; i++)
+				host.effects.bubbles(tmp.set(between(-0.4, 0.4), BOTTOM + random() * 2.5, AXIS_Z), 1, 0.3);
+		});
 	}
 
 	update(dt: number) {
 		this.time += dt;
 		const time = this.time;
-		const unwinding = smooth((time - UNWIND) / (LET_GO - UNWIND));
+		const unwinding = rise(time, UNWIND, LET_GO);
 		const size = time < WIND ? this.from + (1 - this.from) * smooth(time / WIND) : 1 - unwinding;
 		const hold = smooth(time / WIND) * (1 - unwinding);
 		const pace = (0.3 + 0.7 * smooth(time / WIND)) * (1 - 0.85 * unwinding);
 		this.turned += dt * RIDE * pace;
 		if (time < UNWIND) this.board();
 		this.carry(time, hold, unwinding);
-		if (!this.heard.whirl && time >= UNWIND) {
-			this.heard.whirl = true;
-			this.host.hear(whirl);
-		}
-		if (!this.heard.bloops && time >= UNWIND + 0.6) {
-			this.heard.bloops = true;
-			this.host.hear(() => bloops(14, 3));
-			// The whirlpool's last bubbles, from the sand up its middle.
-			for (let i = 0; i < 40; i++)
-				this.host.effects.bubbles(
-					tmp.set(between(-0.4, 0.4), BOTTOM + random() * 2.5, AXIS_Z),
-					1,
-					0.3
-				);
-		}
 		this.draw(dt, size, pace);
 		if (time < LENGTH) return true;
-		this.finish();
+		// By now it has let go of everyone.
+		this.rides.clear();
+		this.hide();
 		return false;
 	}
 
 	/** Every creature swimming and not yet riding gets on: evenly round, in a few rings by how high they swim. */
 	private board() {
 		const riders = this.host.creatures.filter(
-			(creature) => creature.mode === 'swim' && !this.rides.has(creature)
+			(creature) => creature.mode === 'live' && !this.rides.has(creature)
 		);
 		if (!riders.length) return;
 		riders.sort((a, b) => a.position.y - b.position.y);
@@ -435,7 +416,7 @@ export class Whirlpool implements Gathering {
 			});
 			const start = Math.atan2(y, x);
 			band.forEach(({ creature }, i) => {
-				const own = THREE.MathUtils.clamp(creature.position.y, HEIGHTS[0], HEIGHTS[1]);
+				const own = clamp(creature.position.y, HEIGHTS[0], HEIGHTS[1]);
 				const height = own + (level - own) * 0.6;
 				const t = (height - BOTTOM) / (TOP - BOTTOM);
 				this.rides.set(creature, {
@@ -455,7 +436,7 @@ export class Whirlpool implements Gathering {
 	private carry(time: number, hold: number, unwinding: number) {
 		const dizzy = time < LET_GO ? unwinding : Math.max(0, 1 - (time - LET_GO) / DIZZY);
 		for (const [creature, ride] of this.rides) {
-			if (creature.mode !== 'swim' || !this.host.creatures.includes(creature)) {
+			if (creature.mode !== 'live') {
 				this.release(creature);
 				continue;
 			}
@@ -472,7 +453,8 @@ export class Whirlpool implements Gathering {
 			if (!ride.flung && unwinding > 0.85) {
 				ride.flung = true;
 				const out = tmp2.set(Math.cos(a), 0, Math.sin(a)).multiplyScalar(FLING.out);
-				creature.nudge(out.addScaledVector(along.normalize(), FLING.along * ride.r * RIDE));
+				const { x, y, z } = out.addScaledVector(along.normalize(), FLING.along * ride.r * RIDE);
+				creature.nudge(x, y, z);
 			}
 		}
 	}
@@ -489,13 +471,11 @@ export class Whirlpool implements Gathering {
 		this.size = size;
 		this.host.ocean.stir.value = Math.min(1, size * 1.3);
 		if (size <= 0.002 && !this.eddies.length && !this.rides.size) {
-			if (this.showing) this.hide();
+			if (this.look?.group.visible) this.hide();
 			return;
 		}
-		this.look ??= new Look(this.host.effects.material);
-		const look = this.look;
-		look.show(this.host.scene, true);
-		this.showing = true;
+		const look = (this.look ??= new Look(this.host));
+		look.group.visible = true;
 		this.spin += dt * STREAM * pace;
 		const u = look.uniforms;
 		u.uSpin.value = this.spin;
@@ -512,10 +492,10 @@ export class Whirlpool implements Gathering {
 			// One that comes out at the top, or that the whirlpool lets go of, rises to the surface.
 			const over = bubble.t > 1;
 			if (over) bubble.t -= 1;
-			funnel(bubble.a, over ? 1 : bubble.t, size, tmp, bubble.out);
+			funnel(bubble.a, over ? 1 : bubble.t, size, bubble.out, tmp);
 			const shown = bubble.order < size * 1.5;
 			if (bubble.shown && (over || !shown)) this.host.effects.bubbles(tmp, 1, 0.05);
-			if (over) funnel(bubble.a, bubble.t, size, tmp, bubble.out);
+			if (over) funnel(bubble.a, bubble.t, size, bubble.out, tmp);
 			bubble.shown = shown;
 			if (shown) dots.add(tmp, bubble.size, Kind.Bubble, Math.min(1, bubble.t * 8), BUBBLE_COLOUR);
 		}
@@ -572,24 +552,12 @@ export class Whirlpool implements Gathering {
 		dots.commit();
 	}
 
-	/** The whirlpool is over: everyone let go, the kelp calm, nothing of it left in the sea. */
-	private finish() {
-		this.bursting = false;
-		for (const creature of [...this.rides.keys()]) this.release(creature);
-		this.size = 0;
-		this.host.ocean.stir.value = 0;
-		this.hide();
-	}
-
 	private hide() {
 		for (const bubble of this.bubbles) bubble.shown = false;
-		this.look?.show(this.host.scene, false);
-		this.showing = false;
+		if (this.look) this.look.group.visible = false;
 	}
 
 	dispose() {
-		this.finish();
 		this.look?.dispose();
-		this.look = undefined;
 	}
 }

@@ -12,17 +12,20 @@ export class CameraError extends Error {
 /** A camera the device has, as the settings list it. The label is empty until the camera has been allowed. */
 export type Camera = { id: string; label: string };
 
+/** How long a picture is asked for, in pixels. */
+const LONG = 1920;
+
 /**
  * Opens the camera a grown-up chose, else the one that faces the room: a smart board's or a laptop's webcam, or
- * a tablet's front camera, which looks at the child holding the sheet up. It asks for a picture 1920 pixels
- * long, since a sheet held a step away from the board fills only part of it and its markers must stay sharp.
- * A chosen camera that's gone, unplugged since, gives way to the default one.
+ * a tablet's front camera, which looks at the child holding the sheet up. It asks for a big picture, since a sheet
+ * held a step away from the board fills only part of it and its markers must stay sharp. A chosen camera that's
+ * gone, unplugged since, gives way to the default one.
  */
-export async function openCamera(device?: string, long = 1920): Promise<MediaStream> {
+export async function openCamera(device?: string): Promise<MediaStream> {
 	if (!navigator.mediaDevices?.getUserMedia) throw new CameraError('unsupported');
 	const picture: MediaTrackConstraints = {
-		width: { ideal: long },
-		height: { ideal: (long * 9) / 16 },
+		width: { ideal: LONG },
+		height: { ideal: (LONG * 9) / 16 },
 		frameRate: { ideal: 30 }
 	};
 	try {
@@ -44,7 +47,7 @@ export async function openCamera(device?: string, long = 1920): Promise<MediaStr
 }
 
 /** Why a camera couldn't be opened, from the browser's error. */
-export function problemOf(error: unknown): CameraProblem {
+function problemOf(error: unknown): CameraProblem {
 	switch (error instanceof DOMException ? error.name : '') {
 		case 'NotAllowedError':
 		case 'SecurityError':

@@ -81,7 +81,7 @@
 	--color-mint: #5fd8b0;
 	--color-sun: #ffc54d;
 	--color-pink: #ff6fb1;
-	/* The shutter's red, a camera's record button. White text on it is large and bold only. */
+	/* Round the icon on the way into the app. White text on it is large and bold only. */
 	--color-coral: #ff5a5f;
 	/* Behind the porthole's camera, the darkest thing in the sea. */
 	--color-night: #14132c;
@@ -101,8 +101,8 @@
 }
 
 /*
- * Glass that blurs what's behind it, only where content moves or sits behind the surface: the sticky header
- * and controls over the camera. Nearly opaque where backdrop-filter isn't supported.
+ * Glass that blurs what's behind it, only where content moves behind the surface: the sticky header. Nearly
+ * opaque where backdrop-filter isn't supported.
  */
 @utility frosted {
 	@apply glass;

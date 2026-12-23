@@ -6,21 +6,20 @@
 // and the baby squeaks and hops.
 
 import * as THREE from 'three';
-import type { Pt } from '#lib/paper/art.ts';
 import {
-	between,
 	blobMesh,
 	discMesh,
 	flatten,
 	free,
-	near,
 	painter,
 	shapeMesh,
-	smooth,
-	strokeMesh,
-	type Host
-} from '../happenings.ts';
-import { Kind } from '../particles.ts';
+	strokeMesh
+} from '#lib/engine/cutouts.ts';
+import { near } from '#lib/engine/view.ts';
+import { between, rise, smooth } from '#lib/maths.ts';
+import type { Pt } from '#lib/paper/art.ts';
+import type { Host } from '../happenings.ts';
+import { HEARTS, Kind } from '../particles.ts';
 import { GROUND } from '../scenery.ts';
 import { crack, hatch, squeak, tock } from './dinosaurs-sounds.ts';
 
@@ -312,7 +311,6 @@ export class Egg {
 	/** Where the baby is, from the egg, and its steps. */
 	private walked = 0;
 	private step = 0;
-	private squeaked = 0;
 
 	/**
 	 * At `at` on the ground; `way` is where the wind blows to (1 to the right), and `side` the side the baby
@@ -349,7 +347,6 @@ export class Egg {
 		this.heap.position.z = 0.25;
 		this.heap.visible = false;
 		this.baby.group.visible = false;
-		this.baby.group.position.set(0, -0.6, -0.05);
 		this.shadows = [shadow(this.shade, 1.1), shadow(this.shade, 1.2)];
 		this.shadows[1].visible = false;
 		this.root.add(this.egg, this.heap, this.baby.group, ...this.shadows);
@@ -373,15 +370,9 @@ export class Egg {
 		this.hop = Math.max(0, this.hop - dt);
 
 		// The heap drifts up, then blows away.
-		const [heapFrom, heapTo] = TIMES.heap;
-		const [upFrom, upTo] = TIMES.uncover;
-		const up = smooth((t - upFrom) / (upTo - upFrom));
-		const tidy = smooth((t - shift - TIMES.tidy[0]) / (TIMES.tidy[1] - TIMES.tidy[0]));
-		this.heap.scale.set(
-			1 - 0.25 * up,
-			smooth((t - heapFrom) / (heapTo - heapFrom)) * (1 - 0.75 * up),
-			1
-		);
+		const up = rise(t, TIMES.uncover[0], TIMES.uncover[1]);
+		const tidy = rise(t - shift, TIMES.tidy[0], TIMES.tidy[1]);
+		this.heap.scale.set(1 - 0.25 * up, rise(t, TIMES.heap[0], TIMES.heap[1]) * (1 - 0.75 * up), 1);
 		this.heap.scale.multiplyScalar(1 - tidy);
 		this.heap.visible = this.heap.scale.y > 0.001;
 		this.heap.position.x = this.way * 0.45 * up;
@@ -464,6 +455,8 @@ export class Egg {
 		});
 		this.host.hear(() => hatch(0.08));
 		this.host.hear(() => squeak(0.06));
+		// It squeaks again as it looks back at the shell.
+		this.host.later(TIMES.look[0] - TIMES.hatch, () => this.host.hear(() => squeak(0.05)));
 	}
 
 	private updateBaby(dt: number, t: number, shift: number) {
@@ -488,14 +481,9 @@ export class Egg {
 			y = (1 - k) * 0.2 + Math.sin(k * Math.PI) * 0.55;
 			z = 0.12;
 		}
-		if (t >= lookFrom && t < lookTo) {
-			// It looks back at the shell, and the other way, and squeaks.
+		// It looks back at the shell, and the other way.
+		if (t >= lookFrom && t < lookTo)
 			facing = (t - lookFrom) / (lookTo - lookFrom) < 0.5 ? -this.side : this.side;
-			if (this.squeaked < 2) {
-				this.squeaked = 2;
-				this.host.hear(() => squeak(0.05));
-			}
-		}
 		if (waddling) {
 			this.walked += WADDLE * dt;
 			x = this.side * (0.95 + this.walked);
@@ -517,7 +505,7 @@ export class Egg {
 			}
 		}
 		// A touch makes it hop.
-		y += Math.sin(Math.min(1, (0.6 - this.hop) / 0.6) * Math.PI) * (this.hop > 0 ? 0.45 : 0);
+		y += Math.sin((this.hop / 0.6) * Math.PI) * 0.45;
 		baby.position.set(x, y, z);
 		baby.scale.set(BABY * bounce * facing, BABY * bounce, BABY);
 		baby.rotation.z = tilt;
@@ -541,31 +529,25 @@ export class Egg {
 		return this.world(position.x, position.y + 0.6 * BABY, position.z);
 	}
 
-	hits(x: number, y: number) {
-		if (this.time < TIMES.uncover[0] + 1.5) return false;
-		return near(this.host, this.spot(), 0.8, x, y);
-	}
-
-	touch() {
+	/** A touch: true when it's on the egg, once it shows out of the sand, or on the baby. */
+	touch(x: number, y: number) {
+		const spot = this.spot();
+		if (this.time < TIMES.uncover[0] + 1.5 || !near(this.host, spot, 0.8, x, y)) return false;
 		if (!this.hatched) {
 			// A wobble and a tock, and each touch brings its hatching nearer.
 			this.jiggle = 1;
 			this.host.hear(() => tock(0.07));
 			if (this.time > TIMES.uncover[1])
 				this.hatching = Math.max(this.time + 0.4, this.hatching - 1.4);
-			return;
+		} else if (this.hop <= 0) {
+			this.hop = 0.6;
+			this.host.hear(() => squeak(0.07));
+			this.host.particles.burst(Kind.Heart, spot, HEARTS, 6, { size: 0.35, speed: 1.2 });
 		}
-		if (this.hop > 0) return;
-		this.hop = 0.6;
-		this.host.hear(() => squeak(0.07));
-		this.host.particles.burst(Kind.Heart, this.spot(), ['#ff6fb1', '#ff8fa3'], 6, {
-			size: 0.35,
-			speed: 1.2
-		});
+		return true;
 	}
 
 	dispose() {
-		this.shade.dispose();
 		free(this.root);
 	}
 }

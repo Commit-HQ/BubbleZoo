@@ -6,7 +6,7 @@ import type { Pt } from '#lib/paper/art.ts';
 
 export type WorldId = 'sea' | 'winter' | 'wetland' | 'space' | 'forest' | 'dinosaurs';
 
-export type Eye = { x: number; y: number; r: number };
+type Eye = { x: number; y: number; r: number };
 
 /** A creature's drawing, on its sheet and as its body: what every world's species share. */
 export type Figure = {
@@ -16,7 +16,7 @@ export type Figure = {
 	 * so it never changes, and a new species takes the next one (docs/adr/0002-a-sheet-that-names-itself.md).
 	 */
 	index: number;
-	/** A side view moves head first and turns round; a front view always faces the children. */
+	/** A side view, drawn facing right, moves head first and turns round; a front view always faces the children. */
 	view: 'side' | 'front';
 	/** The union of these shapes is the creature's outline (drawing units, 1000 × 560). */
 	shapes: string[];
@@ -33,37 +33,32 @@ export type Figure = {
 	speed: number;
 	/** The heights it likes: 0 is the ground (or the bottom), 1 the top of its band. */
 	zone: [number, number];
-	/** Points, or heights, for moving parts in the shader (drawing units). */
-	rig: Record<string, Pt | number>;
 };
 
 /**
  * How a land creature gets around, and which parts of its drawing move as it does. Every part is optional:
  * a creature without legs glides, one without wings doesn't flap.
  */
-export type Motion = {
+type Motion = {
 	/** On the ground, in hops, in the air, floating without weight, or paddling on water. */
 	way: 'walk' | 'hop' | 'fly' | 'float' | 'paddle';
 	/** Steps, hops, or wingbeats per second, at cruising speed. */
 	rate: number;
-	/** Legs: everything below this height (drawing units, a v) swings, front and back legs in turn. */
+	/**
+	 * Legs: everything below this height (drawing units, a v) swings, front and back legs in turn, which part in the
+	 * middle of the outline.
+	 */
 	legs?: number;
-	/** Where the front legs part from the back ones (drawing units, a u); the outline's middle if not given. */
-	split?: number;
-	/** For a paddler: how much of its height is under the water, from 0 to 0.8; a quarter if not given. */
-	sink?: number;
 	/** Wings seen from the front: everything left of the first x and right of the second flaps. */
 	wings?: [number, number];
 	/** A wing seen from the side: its root (u, v), around which it flaps up and down. */
 	wing?: Pt;
-	/** A tail: its root (u, v); everything beyond it, away from the head, wags. */
+	/** A tail: its root (u, v); everything beyond it, to its left, wags. */
 	tail?: Pt;
 	/** How strongly the tail wags: 1 as a dog's, less for a long, calm tail such as a comet's. */
 	wag?: number;
-	/** A head that nods as it walks: its neck (u, v); everything beyond it, towards the head, nods. */
+	/** A head that nods as it walks: its neck (u, v); everything beyond it, to its right, nods. */
 	head?: Pt;
-	/** For a side view: whether the drawing faces right (true) or left. */
-	facesRight?: boolean;
 };
 
 /**
@@ -110,12 +105,12 @@ export type LandSpecies = Figure & { motion: Motion; reactions: Reaction[]; surp
 /** One kind of scenery, scattered across the world. Colours are CSS colours. */
 export type Prop =
 	| { kind: 'pine'; count: number; colour: string; snow?: boolean }
-	| { kind: 'tree'; count: number; colour: string; trunk?: string }
+	| { kind: 'tree'; count: number; colour: string; trunk: string }
 	| { kind: 'palm'; count: number; colour: string }
 	| { kind: 'bush'; count: number; colour: string }
 	| { kind: 'rock'; count: number; colour: string }
 	| { kind: 'reed'; count: number; colour: string }
-	| { kind: 'lily'; count: number; colour: string; flower?: string }
+	| { kind: 'lily'; count: number; colour: string; flower: string }
 	| { kind: 'fern'; count: number; colour: string }
 	| { kind: 'mushroom'; count: number; colour: string }
 	| { kind: 'volcano'; count: number; colour: string; glow: string }
@@ -123,11 +118,11 @@ export type Prop =
 	| { kind: 'igloo'; count: number; colour: string };
 
 /**
- * Small things drifting in the air: falling snow or leaves, fireflies, twinkling stars, floating dust, embers,
- * or butterflies fluttering low over the grass.
+ * Small things drifting in the air: falling snow or leaves, twinkling stars, embers, or butterflies fluttering low
+ * over the grass.
  */
 export type Drift = {
-	kind: 'snow' | 'leaves' | 'fireflies' | 'stars' | 'dust' | 'embers' | 'butterflies';
+	kind: 'snow' | 'leaves' | 'stars' | 'embers' | 'butterflies';
 	count: number;
 	colours: string[];
 };
@@ -157,22 +152,23 @@ export type Happening =
 
 export type SceneConfig = {
 	/**
-	 * The sky's colours, from the top of the screen to the horizon; stars in it, a sun, and clouds drifting across.
+	 * The sky's colours, from the top of the screen to the horizon; a sun; stars, if they're out by day too, from 0
+	 * (none) to 1 (as many as at night); and clouds drifting across.
 	 * The sun's x and y are its place on the screen (0 to 1, from the top left), and its size its radius, as a
 	 * share of the screen's height.
 	 */
 	sky: {
 		top: string;
 		horizon: string;
+		sun: { x: number; y: number; colour: string; size: number };
 		stars?: number;
-		sun?: { x: number; y: number; colour: string; size: number };
 		clouds?: { count: number; colour: string; shade: string };
 	};
 	/** The colour that far things fade into, usually the horizon's. */
 	fog: string;
 	/** The ground, near and far, or none for space, where everything floats. */
-	ground?: { near: string; far: string; speckles?: string };
-	/** A strip of water across the ground, from depth `from` to `to`, such as a pond. */
+	ground?: { near: string; far: string; speckles: string };
+	/** A strip of water across the ground, from its far side at depth `from` to its near one at `to`, such as a pond. */
 	water?: { colour: string; from: number; to: number };
 	/** Rows of hills on the horizon, from the nearest to the farthest. */
 	hills?: { colours: string[]; height: number; snow?: string };
@@ -196,7 +192,8 @@ export type World = {
 	species: Figure[];
 };
 
-export type LandWorld = Omit<World, 'species'> & {
+export type LandWorld = {
+	id: Exclude<WorldId, 'sea'>;
 	species: LandSpecies[];
 	scene: SceneConfig;
 	touch: Touch;

@@ -68,12 +68,12 @@ export type Drawing = {
 /**
  * A creature as it was when its world left the screen, to bring it back as it was: where it was (or nowhere yet,
  * still coming in), which way it faced, and the child's drawing, or, for a sample, the seed the computer coloured
- * it with.
+ * it with. What isn't there is up to the world, as everything about a new sample but its species is.
  */
 export type Keepsake = {
 	species: string;
 	at?: [number, number, number];
-	heading: number;
+	heading?: number;
 	drawing?: Drawing;
 	seed?: number;
 };

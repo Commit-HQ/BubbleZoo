@@ -17,7 +17,6 @@ export const water = {
 	uDeep: { value: new THREE.Color('#06244f') },
 	uMid: { value: new THREE.Color('#0d63a5') },
 	uTop: { value: new THREE.Color('#5fd0ee') },
-	uCamera: { value: new THREE.Vector3(0, 0.4, 14) },
 	/** How dark the sea is: 0 by day, 1 at night. */
 	uNight: { value: 0 },
 	/** As a night ends, the height down to which daylight has come back from the surface: day above it. */

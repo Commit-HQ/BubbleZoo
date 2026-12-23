@@ -7,9 +7,12 @@
 // a while, and slowly melt away (winter-drifts.ts). It's thick, never a whiteout: the creatures stay in view.
 
 import * as THREE from 'three';
+import { free } from '#lib/engine/cutouts.ts';
+import { hashGlsl } from '#lib/engine/glsl.ts';
+import { between, rise, smooth } from '#lib/maths.ts';
 import type { Gathering } from '#lib/worlds/together.ts';
 import type { Critter } from '../critter.ts';
-import { between, smooth, type Host } from '../happenings.ts';
+import { startleSome, type Host } from '../happenings.ts';
 import { Kind } from '../particles.ts';
 import { GROUND } from '../scenery.ts';
 import { Drifts } from './winter-drifts.ts';
@@ -73,10 +76,7 @@ uniform float uAspect;
 uniform float uGrey;
 varying vec2 vUv;
 
-float hash(vec2 p) {
-	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-}
-
+${hashGlsl}
 float noise(vec2 p) {
 	vec2 i = floor(p);
 	vec2 f = fract(p);
@@ -117,38 +117,37 @@ void main() {
 }
 `;
 
-/** The streaming snow over the screen, kept while the world is open and only in the scene while it shows. */
+/** The streaming snow over the screen. */
 class Streaks {
-	readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+	private readonly mesh = new THREE.Mesh(
+		new THREE.PlaneGeometry(2, 2),
+		new THREE.ShaderMaterial({
+			vertexShader: streaksVertex,
+			fragmentShader: streaksFragment,
+			uniforms: {
+				uTime: { value: 0 },
+				uStrength: { value: 0 },
+				uWay: { value: 1 },
+				uAspect: { value: 1 },
+				uGrey: { value: 0 }
+			},
+			transparent: true,
+			depthTest: false,
+			depthWrite: false
+		})
+	);
 
 	constructor(private readonly host: Host) {
-		this.mesh = new THREE.Mesh(
-			new THREE.PlaneGeometry(2, 2),
-			new THREE.ShaderMaterial({
-				vertexShader: streaksVertex,
-				fragmentShader: streaksFragment,
-				uniforms: {
-					uTime: { value: 0 },
-					uStrength: { value: 0 },
-					uWay: { value: 1 },
-					uAspect: { value: 1 },
-					uGrey: { value: 0 }
-				},
-				transparent: true,
-				depthTest: false,
-				depthWrite: false
-			})
-		);
 		this.mesh.frustumCulled = false;
 		this.mesh.renderOrder = 10;
+		this.mesh.visible = false;
+		host.scene.add(this.mesh);
 	}
 
 	show(dt: number, strength: number, way: number) {
 		const { mesh, host } = this;
-		const on = strength > 0.005;
-		if (on && !mesh.parent) host.scene.add(mesh);
-		if (!on && mesh.parent) mesh.removeFromParent();
-		if (!on) return;
+		mesh.visible = strength > 0.005;
+		if (!mesh.visible) return;
 		const u = mesh.material.uniforms;
 		const { width, height } = host.screen();
 		u.uTime.value += dt * (0.4 + 0.6 * strength);
@@ -159,9 +158,7 @@ class Streaks {
 	}
 
 	dispose() {
-		this.mesh.geometry.dispose();
-		this.mesh.material.dispose();
-		this.mesh.removeFromParent();
+		free(this.mesh);
 	}
 }
 
@@ -172,8 +169,6 @@ export class Blizzard implements Gathering {
 	private lean = 0;
 	private readonly streaks: Streaks;
 	private drifts: Drifts | undefined;
-	/** Whether it darkens the world now, so it lets go once when it stops. */
-	private dimming = false;
 	private time = 0;
 	/** How thick the blizzard is now, and was when it burst, to grow on from there. */
 	private thick = 0;
@@ -182,7 +177,6 @@ export class Blizzard implements Gathering {
 	private breeze = 0;
 	/** When the last swirl blew up behind a finger, in the world's seconds. */
 	private swirled = -1;
-	private startles: { at: number; critter: Critter }[] = [];
 	private shivers = new WeakMap<Critter, number>();
 
 	constructor(private readonly host: Host) {
@@ -194,14 +188,16 @@ export class Blizzard implements Gathering {
 			this.drifts.dispose();
 			this.drifts = undefined;
 		}
-		if (level <= 0) {
-			this.thick = 0;
-			if (this.dimming) this.still();
-			return;
-		}
-		this.steer(dt);
+		if (level > 0) this.raise(dt, level);
+		this.blow(dt, GATHERED * level, GATHER_DIM * level);
+	}
+
+	/** The wind rises the way they drag, with a soft rush of it now and then. */
+	private raise(dt: number, level: number) {
 		const { particles } = this.host;
-		// The wind rises the way they drag, as far as the level, never against a stronger drag.
+		this.lean += (particles.wind.x - this.lean) * Math.min(1, dt * 0.8);
+		if (Math.abs(this.lean) > 0.4) this.way = Math.sign(this.lean);
+		// As far as the level, never against a stronger drag.
 		const wind = this.way * GATHER_WIND * level;
 		if (this.way * particles.wind.x < Math.abs(wind))
 			particles.wind.x += (wind - particles.wind.x) * Math.min(1, dt * 1.5);
@@ -210,7 +206,6 @@ export class Blizzard implements Gathering {
 			this.breeze = BREEZE.every * between(0.8, 1.2);
 			this.host.hear(() => breeze(0.01 + 0.02 * level));
 		}
-		this.blow(dt, GATHERED * level, GATHER_DIM * level);
 	}
 
 	/** A finger dragging: a little swirl of snow blows up behind it, a few a second at most however many drag. */
@@ -234,6 +229,10 @@ export class Blizzard implements Gathering {
 			});
 	}
 
+	rehearse(host: Host) {
+		new Drifts(host, this.way);
+	}
+
 	burst() {
 		this.time = 0;
 		this.from = this.thick;
@@ -241,19 +240,13 @@ export class Blizzard implements Gathering {
 		this.drifts ??= new Drifts(this.host, this.way);
 		this.host.hear(() => howl(LENGTH - 1, 0.05));
 		// A few creatures jump, surprised, as the blizzard comes.
-		const live = this.host.critters.filter((c) => c.mode === 'live');
-		this.startles = live
-			.sort(() => Math.random() - 0.5)
-			.slice(0, 3)
-			.map((critter, i) => ({ at: 0.3 + i * 0.5 + between(0, 0.3), critter }));
+		startleSome(this.host, 3, (i) => 0.3 + i * 0.5 + between(0, 0.3));
 	}
 
 	update(dt: number) {
 		this.time += dt;
 		const t = this.time;
-		const storm =
-			(this.from + (1 - this.from) * smooth(t / RISE)) *
-			(1 - smooth((t - CALMING) / (CALM - CALMING)));
+		const storm = (this.from + (1 - this.from) * smooth(t / RISE)) * (1 - rise(t, CALMING, CALM));
 		const { particles } = this.host;
 		// Gusts: the wind swells and drops again, its way all the while.
 		const gust = 0.5 + 0.5 * Math.sin(t * 1.3) * Math.sin(t * 0.47 + 1);
@@ -264,27 +257,16 @@ export class Blizzard implements Gathering {
 			this.drifts.pile((dt * storm * storm) / PILE);
 			this.drifts.update(dt);
 		}
-		for (const startle of this.startles)
-			if (t >= startle.at && startle.at >= 0) {
-				startle.at = -1;
-				startle.critter.startle();
-			}
 		this.huddle(dt, storm, gust);
-		if (t < LENGTH) return true;
-		this.still();
-		return false;
+		return t < LENGTH;
 	}
 
-	/** Which way the children drag most, from the wind they make, so the snow blows their way. */
-	private steer(dt: number) {
-		this.lean += (this.host.particles.wind.x - this.lean) * Math.min(1, dt * 0.8);
-		if (Math.abs(this.lean) > 0.4) this.way = Math.sign(this.lean);
-	}
-
-	/** The blizzard as thick as `storm` (0 to 1): grey sky, flakes blown along, and streaming snow over it all. */
+	/**
+	 * The blizzard as thick as `storm` (0 to 1): grey sky, flakes blown along, and streaming snow over it all. At 0
+	 * there's none of it.
+	 */
 	private blow(dt: number, storm: number, dim: number, gust = 0.5) {
 		this.thick = storm;
-		this.dimming = true;
 		this.host.mood.set(MOOD, { dim });
 		this.streaks.show(dt, Math.pow(storm, 1.5) * (0.85 + 0.3 * gust), this.way);
 		const { particles } = this.host;
@@ -307,23 +289,22 @@ export class Blizzard implements Gathering {
 
 	/** The creatures draw together against the cold and shiver now and then; flyers are buffeted by the gusts. */
 	private huddle(dt: number, storm: number, gust: number) {
-		const walkers = this.host.critters.filter(
-			(c) => c.mode === 'live' && c.way !== 'fly' && c.way !== 'float'
-		);
+		const walkers = this.host.creatures.filter((c) => c.mode === 'live' && !c.airborne);
 		const middle = new THREE.Vector3();
 		for (const critter of walkers) middle.add(critter.position);
 		if (walkers.length) middle.divideScalar(walkers.length);
-		const push = new THREE.Vector3();
 		const t = this.time;
-		for (const critter of this.host.critters) {
+		for (const critter of this.host.creatures) {
 			if (critter.mode !== 'live') continue;
 			if (critter.airborne) {
-				critter.nudge(push.set(this.way * BUFFET * storm * (0.4 + gust) * dt, 0, 0));
+				critter.nudge(this.way * BUFFET * storm * (0.4 + gust) * dt);
 				continue;
 			}
-			push.copy(middle).sub(critter.position).setY(0);
-			const distance = push.length();
-			if (distance > CLOSE) critter.nudge(push.multiplyScalar((HUDDLE * storm * dt) / distance));
+			const x = middle.x - critter.position.x;
+			const z = middle.z - critter.position.z;
+			const distance = Math.hypot(x, z);
+			const pull = (HUDDLE * storm * dt) / distance;
+			if (distance > CLOSE) critter.nudge(x * pull, 0, z * pull);
 			// A shiver: a quick little shake from side to side, now and then.
 			let next = this.shivers.get(critter);
 			if (next === undefined) {
@@ -341,21 +322,12 @@ export class Blizzard implements Gathering {
 				speed *
 				(PUSH_FADE * Math.cos(w) - speed * Math.sin(w)) *
 				Math.sin((Math.PI * into) / SHIVER.length);
-			critter.nudge(push.set(shake * dt, 0, 0));
+			critter.nudge(shake * dt);
 		}
 	}
 
-	/** Lets go of the world: the sky clears, the wind drops by itself, and the streaming snow goes. */
-	private still() {
-		this.dimming = false;
-		this.host.mood.clear(MOOD);
-		this.streaks.show(0, 0, this.way);
-	}
-
 	dispose() {
-		this.still();
 		this.streaks.dispose();
 		this.drifts?.dispose();
-		this.drifts = undefined;
 	}
 }

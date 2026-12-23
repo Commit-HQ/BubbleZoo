@@ -8,13 +8,13 @@
 // was. About 25 seconds. The darkness is the water's own (water.ts), so everything in the sea darkens together.
 
 import * as THREE from 'three';
+import { Dots, dotVertex } from '#lib/engine/dots.ts';
+import { between, pick, smooth } from '#lib/maths.ts';
 import type { Gathering } from '#lib/worlds/together.ts';
 import type { Creature } from './creature.ts';
 import type { Sea } from './together.ts';
-import { Dots } from './together-dots.ts';
 import { glint, morning, nightfall } from './together-sound.ts';
 import { NIGHTFALL, screenHeight, water } from './water.ts';
-import { between, clamp01, smooth } from '#lib/maths.ts';
 
 const random = Math.random;
 
@@ -45,33 +45,18 @@ const GLINT = 0.12;
 const COLOURS = ['#5dffd6', '#4de1ff', '#8affc8', '#3fc8ff'].map((hex) => new THREE.Color(hex));
 
 // A spark of plankton: a bright core in a soft halo, added to what's behind it, so it glows.
-const sparkShader = {
-	vertexShader: /* glsl */ `
-		attribute float aSize;
-		attribute float aAlpha;
-		attribute vec3 aColour;
-		uniform float uScale;
-		varying float vAlpha;
-		varying vec3 vColour;
-		void main() {
-			vec4 view = viewMatrix * modelMatrix * vec4(position, 1.0);
-			vAlpha = aAlpha;
-			vColour = aColour;
-			gl_PointSize = aSize * uScale / max(0.5, -view.z);
-			gl_Position = projectionMatrix * view;
-		}`,
-	fragmentShader: /* glsl */ `
-		varying float vAlpha;
-		varying vec3 vColour;
-		void main() {
-			float r = length(gl_PointCoord * 2.0 - 1.0);
-			float core = smoothstep(0.32, 0.0, r);
-			float halo = pow(smoothstep(1.0, 0.0, r), 2.0) * 0.55;
-			float alpha = (core + halo) * vAlpha;
-			if (alpha < 0.01) discard;
-			gl_FragColor = vec4(mix(vColour, vec3(1.0), core * 0.7), alpha);
-		}`
-};
+const sparkFragment = /* glsl */ `
+varying float vAlpha;
+varying vec3 vColour;
+void main() {
+	float r = length(gl_PointCoord * 2.0 - 1.0);
+	float core = smoothstep(0.32, 0.0, r);
+	float halo = pow(smoothstep(1.0, 0.0, r), 2.0) * 0.55;
+	float alpha = (core + halo) * vAlpha;
+	if (alpha < 0.01) discard;
+	gl_FragColor = vec4(mix(vColour, vec3(1.0), core * 0.7), alpha);
+}
+`;
 
 type Spark = {
 	position: THREE.Vector3;
@@ -88,22 +73,29 @@ const way = new THREE.Vector3();
 
 export class Plankton implements Gathering {
 	private readonly sparks: Spark[] = [];
-	private dots: Dots | undefined;
-	private material: THREE.ShaderMaterial | undefined;
-	private bursting = false;
+	private readonly material: THREE.ShaderMaterial;
+	private readonly dots: Dots;
 	private time = 0;
 	private from = 0;
 	private rang = -Infinity;
-	private chimed = false;
 	/** Where each creature and each finger was, to leave sparks along the way they went, and when it was seen. */
 	private readonly trails = new Map<Creature | number, { at: THREE.Vector3; seen: number }>();
 	private frame = 0;
 
-	constructor(private readonly host: Sea) {}
+	constructor(private readonly host: Sea) {
+		this.material = new THREE.ShaderMaterial({
+			vertexShader: dotVertex,
+			fragmentShader: sparkFragment,
+			uniforms: { uScale: host.effects.material.uniforms.uScale },
+			transparent: true,
+			depthWrite: false,
+			blending: THREE.AdditiveBlending
+		});
+		this.dots = new Dots(SPARKS, this.material);
+		host.scene.add(this.dots.points);
+	}
 
 	gather(dt: number, level: number) {
-		// A night cut short (another burst began) ends here, at once.
-		if (this.bursting) this.finish();
 		water.uNight.value = level * DUSK;
 		this.draw(dt);
 	}
@@ -115,12 +107,10 @@ export class Plankton implements Gathering {
 	}
 
 	burst() {
-		this.bursting = true;
 		this.time = 0;
 		this.from = water.uNight.value;
-		this.chimed = false;
-		this.trails.clear();
 		this.host.hear(nightfall);
+		this.host.later(DAWN, () => this.host.hear(morning));
 	}
 
 	update(dt: number) {
@@ -130,16 +120,12 @@ export class Plankton implements Gathering {
 		const dawn = smooth((time - DAWN) / DAWN_LENGTH);
 		water.uNight.value = this.from + (1 - this.from) * fallen;
 		water.uDawn.value = time < DAWN ? NIGHTFALL : DAWN_FROM + (DAWN_TO - DAWN_FROM) * dawn;
-		if (!this.chimed && time >= DAWN) {
-			this.chimed = true;
-			this.host.hear(morning);
-		}
 		// How much the plankton glows: as night falls, and less as the light comes back.
 		const glowing = fallen * (1 - dawn);
 		for (const creature of this.host.creatures)
 			creature.shine =
 				creature.species.id === 'jellyfish'
-					? glowing * (0.75 + 0.25 * Math.sin(time * 2.4 + creature.id))
+					? glowing * (0.75 + 0.25 * Math.sin(time * 2.4 + creature.phase))
 					: 0;
 		if (glowing > 0.05) this.trail(dt);
 		this.draw(dt);
@@ -153,16 +139,15 @@ export class Plankton implements Gathering {
 		this.frame++;
 		const spacing = TRAIL * Math.max(1, this.host.creatures.length / 12);
 		for (const creature of this.host.creatures) {
-			if (creature.dead) continue;
 			const resting = random() < dt * IDLE;
 			this.along(creature, creature.position, spacing, creature.radius, resting);
 		}
-		for (const { id, at } of this.host.fingertips()) {
+		for (const [id, { world }] of this.host.fingers) {
 			if (!this.trails.has(id)) {
-				this.cloud(at, BURST, 0.9, between(2.5, 4));
+				this.cloud(world, BURST, 0.9, between(2.5, 4));
 				this.ring(0.05);
 			}
-			this.along(id, at, FINGER_TRAIL, 0, false);
+			this.along(id, world, FINGER_TRAIL, 0, false);
 		}
 		// What's no longer there leaves no trail.
 		for (const [key, trail] of this.trails) if (trail.seen !== this.frame) this.trails.delete(key);
@@ -213,7 +198,7 @@ export class Plankton implements Gathering {
 			age: 0,
 			life,
 			size: between(0.25, 0.45),
-			colour: COLOURS[Math.floor(random() * COLOURS.length)],
+			colour: pick(COLOURS),
 			twinkle: random() * 50
 		};
 		if (this.sparks.length < SPARKS) this.sparks.push(spark);
@@ -228,22 +213,7 @@ export class Plankton implements Gathering {
 	}
 
 	private draw(dt: number) {
-		if (!this.sparks.length) {
-			this.dots?.points.removeFromParent();
-			return;
-		}
-		if (!this.dots) {
-			this.material = new THREE.ShaderMaterial({
-				...sparkShader,
-				uniforms: { uScale: this.host.effects.material.uniforms.uScale },
-				transparent: true,
-				depthWrite: false,
-				blending: THREE.AdditiveBlending
-			});
-			this.dots = new Dots(SPARKS, this.material);
-		}
-		if (!this.dots.points.parent) this.host.scene.add(this.dots.points);
-		const dots = this.dots;
+		const { dots } = this;
 		const time = this.host.time;
 		const camera = this.host.camera.position;
 		const dawn = water.uDawn.value;
@@ -267,21 +237,18 @@ export class Plankton implements Gathering {
 		dots.commit();
 	}
 
-	/** The night is over: the sea's light as it was, and the jellyfish as they were. */
+	/** The night is over: the sea's light is as it was, and has come back down past every spark. */
 	private finish() {
-		this.bursting = false;
 		water.uNight.value = 0;
 		water.uDawn.value = NIGHTFALL;
-		for (const creature of this.host.creatures) creature.shine = 0;
 		this.trails.clear();
-		// By now daylight has come down past them all.
 		this.sparks.length = 0;
 	}
 
 	dispose() {
+		// The water's light is every sea's (water.ts), so the next one opens in daylight.
 		this.finish();
-		this.sparks.length = 0;
-		this.dots?.dispose();
-		this.material?.dispose();
+		this.dots.dispose();
+		this.material.dispose();
 	}
 }

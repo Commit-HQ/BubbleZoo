@@ -14,18 +14,17 @@
 // and the rain, and two drawings for all the mushrooms.
 
 import * as THREE from 'three';
+import { bake, free, part } from '#lib/engine/cutouts.ts';
+import { onPlane } from '#lib/engine/view.ts';
+import { between, pick, ramp, rise, smooth } from '#lib/maths.ts';
 import { gust, rain } from '#lib/media/sound.ts';
 import type { Gathering } from '#lib/worlds/together.ts';
-import type { Critter } from '../critter.ts';
-import { bake, between, glow, onPlane, ramp, smooth, streak, type Host } from '../happenings.ts';
+import { glow, raindrop, streak, type Host } from '../happenings.ts';
 import { Kind } from '../particles.ts';
-import { GROUND, type Swaying } from '../scenery.ts';
+import { GROUND } from '../scenery.ts';
 import { Mushrooms } from './forest-mushrooms.ts';
 import { storm, thunder } from './forest-sounds.ts';
 import { trees, type Tree } from './forest-trees.ts';
-
-/** A push given to a creature: `nudge` adds it, and keeps nothing of it. */
-const shove = new THREE.Vector3();
 
 /** The storm's name for the world's mood (mood.ts). */
 const MOOD = 'forest-storm';
@@ -76,43 +75,45 @@ const settle = (value: number) => (value < 0.002 ? 0 : value);
 
 /** A storm cloud cut out of paper, two units wide: a grey body, lighter tops, and a darker underside behind. */
 function cloudShape() {
-	const parts: THREE.Mesh[] = [];
-	const paint = (colour: string) => new THREE.MeshBasicMaterial({ color: colour });
-	const disc = (x: number, y: number, r: number, colour: string, z: number) => {
-		const mesh = new THREE.Mesh(new THREE.CircleGeometry(r, 18), paint(colour));
-		mesh.position.set(x, y, z);
-		parts.push(mesh);
-	};
-	for (const [x, y, r] of [
-		[-0.86, 0.13, 0.15],
-		[-0.68, 0.2, 0.26],
-		[-0.32, 0.38, 0.4],
-		[0.14, 0.46, 0.46],
-		[0.56, 0.3, 0.32],
-		[0.82, 0.16, 0.18]
-	])
-		disc(x, y, r, '#8a94a2', 0);
-	for (const [x, y, r] of [
-		[-0.66, 0.28, 0.16],
-		[-0.34, 0.5, 0.27],
-		[0.1, 0.6, 0.3],
-		[0.54, 0.38, 0.19]
-	])
-		disc(x, y, r, '#a3acb8', 0.01);
-	// A darker, lumpy underside, so a row of clouds ends in soft bumps rather than one straight line.
-	for (const [x, y, r] of [
-		[-0.8, 0.07, 0.1],
-		[-0.56, 0.04, 0.14],
-		[-0.24, 0.0, 0.17],
-		[0.12, 0.01, 0.17],
-		[0.46, 0.04, 0.14],
-		[0.74, 0.08, 0.11]
-	])
-		disc(x, y, r, '#6c7684', -0.01);
-	const paints = parts.map((p) => p.material as THREE.Material);
-	const geometry = bake(parts);
-	for (const p of paints) p.dispose();
-	return geometry;
+	const lumps = (discs: [number, number, number][], colour: string, z: number) =>
+		discs.map(([x, y, r]) => part(new THREE.CircleGeometry(r, 18), colour, x, y, z));
+	return bake([
+		...lumps(
+			[
+				[-0.86, 0.13, 0.15],
+				[-0.68, 0.2, 0.26],
+				[-0.32, 0.38, 0.4],
+				[0.14, 0.46, 0.46],
+				[0.56, 0.3, 0.32],
+				[0.82, 0.16, 0.18]
+			],
+			'#8a94a2',
+			0
+		),
+		...lumps(
+			[
+				[-0.66, 0.28, 0.16],
+				[-0.34, 0.5, 0.27],
+				[0.1, 0.6, 0.3],
+				[0.54, 0.38, 0.19]
+			],
+			'#a3acb8',
+			0.01
+		),
+		// A darker, lumpy underside, so a row of clouds ends in soft bumps rather than one straight line.
+		...lumps(
+			[
+				[-0.8, 0.07, 0.1],
+				[-0.56, 0.04, 0.14],
+				[-0.24, 0.0, 0.17],
+				[0.12, 0.01, 0.17],
+				[0.46, 0.04, 0.14],
+				[0.74, 0.08, 0.11]
+			],
+			'#6c7684',
+			-0.01
+		)
+	]);
 }
 
 type Cloud = {
@@ -128,52 +129,41 @@ type Cloud = {
 
 export class Storm implements Gathering {
 	private readonly trees: Tree[];
-	/** The props that sway, and how much each leaned and swayed before the storm. */
-	private readonly swaying: { entry: Swaying; lean: number; sway: number }[];
 	private readonly group = new THREE.Group();
 	private readonly clouds: Cloud[] = [];
-	private readonly cloudGeometry = cloudShape();
 	private readonly cloudPaint = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false });
 	private readonly flash = glow('#f4f7ff', 1, 0);
-	private readonly beams: THREE.Mesh[] = [];
+	private readonly beams: ReturnType<typeof streak>[] = [];
 	private readonly mushrooms: Mushrooms;
 	private readonly leafColours: string[];
 	/** What the storm shows now: how far the clouds have closed, how grey the world is, how bent the trees. */
 	private cover = 0;
 	private grey = 0;
 	private bent = 0;
-	/** Seconds into the burst, or -1 when it isn't bursting. */
-	private time = -1;
+	/** Seconds into the burst. */
+	private time = 0;
 	/** Where the burst began from: the clouds' cover and the world's grey. */
 	private from = { cover: 0, grey: 0 };
 	private way = 1;
 	private leaves = 0;
 	private drops = 0;
-	/** How many thunders have glowed, and how many have rolled. */
-	private thunders = 0;
-	private rolled = 0;
+	/** When it last thundered. */
 	private flashAt = -9;
 	private swings = 0;
-	private sprouted = false;
-	private heard = { rain: false, wind: 0 };
+	/** How many sighs of wind have been heard as it gathers. */
+	private sighs = 0;
 	private last = { x: 0, y: 0, time: -9 };
 	private clock = 0;
-	/** The creatures who'll hop at the thunder, and when. */
-	private readonly startles: { at: number; critter: Critter }[] = [];
 
 	constructor(private readonly host: Host) {
 		this.trees = trees(host);
-		this.swaying = host.props.swaying.map((entry) => ({
-			entry,
-			lean: entry.lean,
-			sway: entry.sway
-		}));
 		this.leafColours = host.world.scene.drift?.colours ?? ['#e8a33d', '#d9552b', '#c9b03d'];
+		const shape = cloudShape();
 		for (let i = 0; i < CLOUDS; i++) {
 			const side = i % 2 ? 1 : -1;
 			const rank = Math.floor(i / 2);
 			const width = between(13, 16);
-			const mesh = new THREE.Mesh(this.cloudGeometry, this.cloudPaint);
+			const mesh = new THREE.Mesh(shape, this.cloudPaint);
 			mesh.scale.set(width * (Math.random() < 0.5 ? -1 : 1), width, 1);
 			mesh.position.z = CLOUD_Z + i * 0.25;
 			mesh.renderOrder = -0.4;
@@ -203,12 +193,6 @@ export class Storm implements Gathering {
 
 	gather(dt: number, level: number) {
 		this.mushrooms.update(dt);
-		if (this.time >= 0) {
-			// Something else ended the burst before it was over: it calms down from where it was.
-			this.time = -1;
-			this.startles.length = 0;
-			this.showBeams(0);
-		}
 		if (level <= 0 && this.cover <= 0 && this.grey <= 0 && this.bent <= 0) return;
 		this.clock += dt;
 		const follow = Math.min(1, dt * 1.5);
@@ -216,9 +200,9 @@ export class Storm implements Gathering {
 		this.grey = settle(this.grey + (level * GATHER_GREY - this.grey) * follow);
 		this.bend(settle(this.bent + (level * 0.45 - this.bent) * follow));
 		this.host.mood.set(MOOD, { dim: this.grey });
-		this.place(this.cover, this.grey);
+		this.place();
 		if (level <= 0) {
-			this.heard.wind = 0;
+			this.sighs = 0;
 			return;
 		}
 		// The wind rises with them, the way they blow it, or keeps on the way it was.
@@ -229,8 +213,8 @@ export class Storm implements Gathering {
 		this.blowLeaves(dt, GATHER_LEAVES * level * level);
 		// A sigh of wind as it gathers, and another as it's nearly there.
 		const marks = [0.45, 0.8];
-		if (this.heard.wind < marks.length && level > marks[this.heard.wind]) {
-			this.heard.wind++;
+		if (this.sighs < marks.length && level > marks[this.sighs]) {
+			this.sighs++;
 			this.host.hear(() => gust(4, 0.03));
 		}
 	}
@@ -263,16 +247,30 @@ export class Storm implements Gathering {
 	}
 
 	burst() {
+		const { host } = this;
 		this.time = 0;
 		this.from = { cover: this.cover, grey: this.grey };
-		this.way = Math.sign(this.host.particles.wind.x) || (Math.random() < 0.5 ? -1 : 1);
-		this.thunders = this.rolled = 0;
+		this.way = Math.sign(host.particles.wind.x) || (Math.random() < 0.5 ? -1 : 1);
 		this.flashAt = -9;
 		this.swings = 0;
-		this.sprouted = false;
-		this.heard.rain = false;
-		this.startles.length = 0;
-		this.host.hear(() => storm(LENGTH - 9, 0.045));
+		host.hear(() => storm(LENGTH - 9, 0.045));
+		host.later(RAINING[0], () => host.hear(() => rain(RAINING[3] - RAINING[0], 0.04)));
+		for (const at of THUNDER) host.later(at, () => this.thunder());
+		// Afterwards, mushrooms come where the creatures walk.
+		host.later(MUSHROOMS_AT, () => this.mushrooms.sprout());
+	}
+
+	/** Thunder far away: a soft glow inside a cloud, a low roll a moment later, and the creatures hop. */
+	private thunder() {
+		const { host, flash } = this;
+		this.flashAt = this.time;
+		const { mesh, width } = this.clouds[Math.floor(Math.random() * 6)];
+		flash.position.x = mesh.position.x + between(-0.2, 0.2) * width;
+		flash.position.y = mesh.position.y + width * 0.3;
+		flash.scale.setScalar(width * 1.5);
+		host.later(HEARD_AFTER, () => host.hear(() => thunder(0.07)));
+		for (const critter of host.creatures)
+			host.later(HEARD_AFTER + between(0.1, 0.6), () => critter.startle());
 	}
 
 	update(dt: number) {
@@ -284,10 +282,10 @@ export class Storm implements Gathering {
 		// The clouds close over the sky and the world goes grey, and later they part and the grey lifts.
 		this.cover =
 			(this.from.cover + (1 - this.from.cover) * smooth(t / 2)) *
-			(1 - smooth((t - PARTING[0]) / (PARTING[1] - PARTING[0])));
+			(1 - rise(t, PARTING[0], PARTING[1]));
 		this.grey =
 			(this.from.grey + (1 - this.from.grey) * smooth(t / 2.5)) *
-			(1 - smooth((t - CLEARING[0]) / (CLEARING[1] - CLEARING[0])));
+			(1 - rise(t, CLEARING[0], CLEARING[1]));
 		this.host.mood.set(MOOD, { dim: this.grey });
 
 		// Gusts swing one way and then the other, and the trees bend hard with them.
@@ -300,98 +298,46 @@ export class Storm implements Gathering {
 			this.swings++;
 			this.host.hear(() => gust(3.2, 0.045));
 		}
-		this.place(this.cover, this.grey);
+		this.place();
 		this.blowLeaves(dt, LEAVES * blowing * (0.4 + (0.6 * Math.abs(particles.wind.x)) / WIND));
 
 		// Rain, slanting with the wind.
 		const raining = ramp(t, ...RAINING);
-		if (!this.heard.rain && t > RAINING[0]) {
-			this.heard.rain = true;
-			this.host.hear(() => rain(RAINING[3] - RAINING[0], 0.04));
-		}
 		this.drops -= dt * DROPS * raining;
 		while (this.drops < 0) {
 			this.drops += 1;
-			const z = between(-12, 3);
-			const y = between(6, 9);
-			particles.add(
-				Kind.Rain,
-				new THREE.Vector3(between(-1.1, 1.1) * this.host.halfWidth(z), y, z),
-				'#d6ecff',
-				{
-					velocity: new THREE.Vector3(particles.wind.x * 0.6, -12, 0),
-					size: 0.32,
-					life: (y - GROUND) / 12,
-					drag: 0
-				}
-			);
+			raindrop(this.host, { slant: 0.6, across: 1.1 });
 		}
 
-		// Thunder far away: a soft glow inside a cloud, a low roll a moment later, and the creatures hop.
-		if (this.thunders < THUNDER.length && t >= THUNDER[this.thunders]) {
-			this.thunders++;
-			this.flashAt = t;
-			const cloud = this.clouds[Math.floor(Math.random() * 6)];
-			this.flash.position.x = cloud.mesh.position.x + between(-0.2, 0.2) * cloud.width;
-			this.flash.position.y = cloud.mesh.position.y + cloud.width * 0.3;
-			this.flash.scale.setScalar(cloud.width * 1.5);
-			for (const critter of this.host.critters)
-				this.startles.push({ critter, at: t + HEARD_AFTER + 0.1 + Math.random() * 0.5 });
-		}
-		if (this.rolled < this.thunders && t >= this.flashAt + HEARD_AFTER) {
-			this.rolled++;
-			this.host.hear(() => thunder(0.07));
-		}
 		const lit = (t - this.flashAt) / FLASH;
-		(this.flash.material as THREE.SpriteMaterial).opacity =
+		this.flash.material.opacity =
 			lit >= 0 && lit < 1 ? 0.55 * Math.sin(Math.PI * lit) * (0.75 + 0.25 * Math.sin(t * 38)) : 0;
-		for (let i = this.startles.length - 1; i >= 0; i--)
-			if (this.startles[i].at <= t) {
-				this.startles[i].critter.startle();
-				this.startles.splice(i, 1);
-			}
-
 		this.huddle(dt, blowing);
-
-		// Afterwards: mushrooms where the creatures walk, and a sunbeam through the parting clouds.
-		if (!this.sprouted && t >= MUSHROOMS_AT) {
-			this.sprouted = true;
-			this.mushrooms.sprout();
-		}
 		this.mushrooms.update(dt);
+		// A sunbeam through the parting clouds.
 		this.showBeams(ramp(t, ...SUNBEAM));
-
-		if (t < LENGTH) return true;
-		this.time = -1;
-		this.cover = this.grey = 0;
-		this.host.mood.clear(MOOD);
-		this.place(0, 0);
-		this.bend(0);
-		this.showBeams(0);
-		return false;
+		return t < LENGTH;
 	}
 
 	/** Bends the trees: they lean and sway more than in an ordinary wind, by `amount` (0 as they are, 1 most). */
 	private bend(amount: number) {
-		if (amount === this.bent) return;
 		this.bent = amount;
-		for (const { entry, lean, sway } of this.swaying) {
-			entry.lean = lean * (1 + amount * LEAN_MORE);
-			entry.sway = sway * (1 + amount * SWAY_MORE);
-		}
+		const { gale } = this.host.props;
+		gale.lean = 1 + amount * LEAN_MORE;
+		gale.sway = 1 + amount * SWAY_MORE;
 	}
 
-	/** Slides the storm clouds in from the sides as far as `cover`, darker as the world greys. */
-	private place(cover: number, grey: number) {
-		this.group.visible = cover > 0.001;
+	/** Slides the storm clouds in from the sides as far as they cover the sky, darker as the world greys. */
+	private place() {
+		this.group.visible = this.cover > 0.001;
 		if (!this.group.visible) return;
-		this.cloudPaint.color.setScalar(Math.min(1, 1.05 - 0.3 * grey));
+		this.cloudPaint.color.setScalar(Math.min(1, 1.05 - 0.3 * this.grey));
 		const wind = this.host.particles.wind.x;
 		for (const [i, cloud] of this.clouds.entries()) {
 			const half = this.host.halfWidth(cloud.mesh.position.z);
 			const out = cloud.side * (half + cloud.width + 1);
 			const home = cloud.side * cloud.home * half;
-			const come = smooth((cover - cloud.late) / 0.55);
+			const come = smooth((this.cover - cloud.late) / 0.55);
 			cloud.mesh.position.x =
 				out + (home - out) * come + Math.sin(this.clock * 0.15 + i * 1.7) * 0.8 + wind * 0.3;
 			cloud.mesh.position.y = cloud.y + Math.sin(this.clock * 0.2 + i) * 0.15;
@@ -402,7 +348,7 @@ export class Storm implements Gathering {
 	private pick(tree?: Tree) {
 		if (tree && Math.random() < 0.6)
 			return tree.leaves.clone().offsetHSL(between(-0.02, 0.02), 0, between(-0.06, 0.08));
-		return this.leafColours[Math.floor(Math.random() * this.leafColours.length)];
+		return pick(this.leafColours);
 	}
 
 	/** Leaves blown off the trees' crowns, and in from beyond the screen upwind, `rate` a second. */
@@ -415,7 +361,7 @@ export class Storm implements Gathering {
 			let at: THREE.Vector3;
 			let colour: THREE.ColorRepresentation;
 			if (this.trees.length && Math.random() < 0.65) {
-				const tree = this.trees[Math.floor(Math.random() * this.trees.length)];
+				const tree = pick(this.trees);
 				at = tree.object.localToWorld(
 					new THREE.Vector3(between(-0.6, 0.6), between(1.4, 2.3), between(-0.4, 0.4))
 				);
@@ -450,41 +396,36 @@ export class Storm implements Gathering {
 	 */
 	private huddle(dt: number, strength: number) {
 		if (strength <= 0) return;
-		const critters = this.host.critters.filter((c) => c.mode === 'live');
-		const ground = critters.filter((c) => c.way !== 'fly' && c.way !== 'float');
+		const live = this.host.creatures.filter((c) => c.mode === 'live');
+		const ground = live.filter((c) => !c.airborne);
 		if (ground.length) {
 			const middle = new THREE.Vector3();
 			for (const c of ground) middle.add(c.position);
 			middle.divideScalar(ground.length);
 			const gust = strength * Math.min(1, Math.abs(this.host.particles.wind.x) / 3);
 			for (const c of ground) {
-				const toward = middle.clone().sub(c.position).setY(0);
-				const far = toward.length();
-				if (far > HUDDLE.gap)
-					c.nudge(
-						toward.multiplyScalar(
-							(HUDDLE.pull * strength * dt * Math.min(1, far - HUDDLE.gap)) / far
-						)
-					);
+				const x = middle.x - c.position.x;
+				const z = middle.z - c.position.z;
+				const far = Math.hypot(x, z);
+				const pull = (HUDDLE.pull * strength * dt * Math.min(1, far - HUDDLE.gap)) / far;
+				if (far > HUDDLE.gap) c.nudge(x * pull, 0, z * pull);
 				// The creature has just been drawn this frame; it crouches until it's drawn again.
 				const squash = c.material.uniforms.uSquash;
 				squash.value = Math.max(squash.value, HUNKER * gust);
 			}
 		}
 		const wind = this.host.particles.wind.x;
-		for (const c of critters)
-			if (c.airborne) c.nudge(shove.set(wind * 0.4 * strength * dt, -1.2 * strength * dt, 0));
+		for (const c of live) if (c.airborne) c.nudge(wind * 0.4 * strength * dt, -1.2 * strength * dt);
 	}
 
 	/** The sunbeams slanting down from the sun through the parting clouds, `amount` bright. */
 	private showBeams(amount: number) {
-		const on = amount > 0.001 && this.host.sky.uniforms.uSunOn.value > 0;
-		for (const beam of this.beams) beam.visible = on;
-		if (!on) return;
+		const { sun } = this.host.world.scene.sky;
+		for (const beam of this.beams) beam.visible = amount > 0.001;
+		if (amount <= 0.001) return;
 		const { width, height } = this.host.screen();
-		const sun = this.host.sky.uniforms.uSun.value;
 		const z = -22;
-		const from = onPlane(this.host, sun.x * width, (1 - sun.y) * height, z);
+		const from = onPlane(this.host, sun.x * width, sun.y * height, z);
 		for (const [i, beam] of this.beams.entries()) {
 			const to = onPlane(
 				this.host,
@@ -495,25 +436,14 @@ export class Storm implements Gathering {
 			beam.position.copy(from);
 			beam.rotation.z = Math.atan2(from.y - to.y, from.x - to.x);
 			beam.scale.set(from.distanceTo(to), [5, 7, 4][i], 1);
-			(beam.material as THREE.ShaderMaterial).uniforms.uAlpha.value =
+			beam.material.uniforms.uAlpha.value =
 				amount * [0.22, 0.17, 0.13][i] * (0.9 + 0.1 * Math.sin(this.clock * 0.7 + i * 2));
 		}
 	}
 
 	dispose() {
-		// Gone in the middle of the storm: its wind goes with it.
-		if (this.time >= 0) this.host.particles.wind.x = 0;
-		this.host.mood.clear(MOOD);
-		this.bend(0);
 		this.mushrooms.dispose();
-		this.cloudGeometry.dispose();
-		this.cloudPaint.dispose();
-		(this.flash.material as THREE.Material).dispose();
-		this.group.removeFromParent();
-		// The beams share their shape with every streak (happenings.ts): only their paints are theirs.
-		for (const beam of this.beams) {
-			(beam.material as THREE.Material).dispose();
-			beam.removeFromParent();
-		}
+		free(this.group);
+		for (const beam of this.beams) free(beam);
 	}
 }

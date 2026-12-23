@@ -3,11 +3,9 @@
 	import favicon from '#lib/assets/favicon.svg';
 	import BuildLabel from '#lib/components/BuildLabel.svelte';
 	import Icon, { type IconName } from '#lib/components/Icon.svelte';
-	import LanguageSwitch from '#lib/components/LanguageSwitch.svelte';
 	import SiteHeader from '#lib/components/SiteHeader.svelte';
-	import ActionLink from '#lib/components/ActionLink.svelte';
 	import { defaultLocale, locales, messages } from '#lib/i18n/index.ts';
-	import { appPath, localizedPath, privacyPath } from '#lib/paths.ts';
+	import { localizedPath, privacyPath } from '#lib/paths.ts';
 	import {
 		aboutUrl,
 		absoluteUrl,
@@ -23,7 +21,6 @@
 	const t = $derived(messages[data.locale]);
 	// The privacy page and the 404 pages. BubbleZoo's landing page is on Commit's site (aboutUrl), and the site's
 	// home is the app, the sea, where the logo leads.
-	const app = $derived(appPath(data.locale));
 	const project: { href: string; label: string; icon: IconName }[] = $derived([
 		{ href: repositoryUrl, label: t.footer.github, icon: 'github' },
 		{ href: `${repositoryUrl}/blob/main/LICENSE`, label: t.footer.license, icon: 'file' },
@@ -74,14 +71,7 @@
 <!-- Decorative bubbles are clipped rather than scrolling the page sideways when enlarged text leaves no room.
 `clip`, unlike `hidden`, keeps the header sticky. -->
 <div class="mx-auto max-w-7xl overflow-x-clip px-4 sm:px-8 lg:px-10">
-	<SiteHeader href={app} label={t.home}>
-		<div class="flex items-center gap-2">
-			<LanguageSwitch locale={data.locale} />
-			<div class="hidden sm:block">
-				<ActionLink href={app} label={t.nav.open} icon="fish" size="small" />
-			</div>
-		</div>
-	</SiteHeader>
+	<SiteHeader locale={data.locale} />
 
 	<main id="main">
 		{@render children()}

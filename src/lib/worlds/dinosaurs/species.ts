@@ -204,14 +204,12 @@ const tRex: LandSpecies = {
 	thickness: 0.6,
 	speed: 0.6,
 	zone: [0, 0],
-	rig: {},
 	motion: {
 		way: 'walk',
 		rate: 1.2,
 		legs: 452,
 		tail: [330, 290],
-		head: [600, 200],
-		facesRight: true
+		head: [600, 200]
 	},
 	reactions: ['roar', 'wiggle'],
 	surprise: 'quake'
@@ -332,14 +330,12 @@ const triceratops: LandSpecies = {
 	thickness: 0.6,
 	speed: 0.7,
 	zone: [0, 0],
-	rig: {},
 	motion: {
 		way: 'walk',
 		rate: 1.3,
 		legs: 440,
 		tail: [232, 330],
-		head: [700, 320],
-		facesRight: true
+		head: [700, 320]
 	},
 	reactions: ['dash', 'wiggle'],
 	surprise: 'charge'
@@ -417,14 +413,12 @@ const brachiosaurus: LandSpecies = {
 	thickness: 0.55,
 	speed: 0.45,
 	zone: [0, 0],
-	rig: {},
 	motion: {
 		way: 'walk',
 		rate: 0.9,
 		legs: 448,
 		tail: [236, 360],
-		head: [612, 262],
-		facesRight: true
+		head: [612, 262]
 	},
 	reactions: ['grow', 'wiggle'],
 	surprise: 'dance'
@@ -505,14 +499,12 @@ const stegosaurus: LandSpecies = {
 	thickness: 0.55,
 	speed: 0.5,
 	zone: [0, 0],
-	rig: {},
 	motion: {
 		way: 'walk',
 		rate: 1.2,
 		legs: 440,
 		tail: [270, 340],
-		head: [700, 340],
-		facesRight: true
+		head: [700, 340]
 	},
 	reactions: ['wiggle', 'jump'],
 	surprise: 'bounce'
@@ -642,7 +634,6 @@ const pterodactyl: LandSpecies = {
 	thickness: 0.5,
 	speed: 0.9,
 	zone: [0.4, 0.95],
-	rig: {},
 	motion: { way: 'fly', rate: 1.2, wings: [340, 660] },
 	reactions: ['flip', 'spin'],
 	surprise: 'loop'
@@ -753,7 +744,6 @@ const dinoEgg: LandSpecies = {
 	thickness: 0.7,
 	speed: 0.5,
 	zone: [0, 0],
-	rig: {},
 	motion: { way: 'hop', rate: 1.4 },
 	reactions: ['jump', 'wiggle'],
 	surprise: 'twirl'

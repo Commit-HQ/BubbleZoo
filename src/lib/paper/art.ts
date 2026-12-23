@@ -1,9 +1,17 @@
-// Geometry for the colouring sheets: smooth shapes through a few points, tapering tubes for tentacles and
-// tails, and circles. Everything is in drawing units (the drawing area is 1000 × 560, y grows downwards). The
-// same SVG path goes onto the paper and into the mask of the 3D figure, so the outline on the paper and the
-// figure's edge in the sea always line up. Needs no browser, so it also runs in Node (scripts/fake-camera.mjs).
+// The creatures' drawings: smooth shapes through a few points, tapering tubes for tentacles and tails, and circles,
+// and the SVG made of them. Everything is in drawing units (the drawing area is 1000 × 560, y grows downwards). The
+// same SVG path goes onto the paper (sheet.ts) and into the mask of the 3D figure, so the outline on the paper and
+// the figure's edge in the sea always line up. Needs no browser, so it also runs in Node (scripts/fake-camera.mjs).
+
+import type { Figure } from '#lib/worlds/types.ts';
 
 export type Pt = [number, number];
+
+/** The drawing area, in drawing units. */
+export const DRAWING = { w: 1000, h: 560 };
+
+/** The black of the outlines, and of everything else printed on a sheet. */
+export const INK = '#111111';
 
 const round = (value: number) => Math.round(value * 10) / 10;
 
@@ -141,7 +149,47 @@ export function tubeRings(points: Pt[], w0: number, w1: number, at: number[]) {
 	});
 }
 
-/** The same shape mirrored about the vertical axis x = `axis` (an octopus's left and right tentacles). */
-export function mirror(points: Pt[], axis = 500): Pt[] {
-	return points.map(([x, y]) => [2 * axis - x, y]);
+/** The same shape mirrored about the drawing area's middle, x = 500 (an octopus's left and right tentacles). */
+export function mirror(points: Pt[]): Pt[] {
+	return points.map(([x, y]) => [1000 - x, y]);
 }
+
+const paths = (list: string[]) => list.map((d) => `<path d="${d}"/>`).join('');
+
+function eyeSvg({ x, y, r }: Figure['eyes'][number]) {
+	return (
+		`<circle cx="${x}" cy="${y}" r="${r}" fill="#fff" stroke="${INK}" stroke-width="6"/>` +
+		`<circle cx="${x + r * 0.14}" cy="${y + r * 0.06}" r="${r * 0.56}" fill="${INK}"/>` +
+		`<circle cx="${x + r * 0.3}" cy="${y - r * 0.18}" r="${r * 0.19}" fill="#fff"/>`
+	);
+}
+
+/**
+ * The creature's drawing: a thick outline round the union of all its shapes (a black stroke underneath and a white
+ * fill on top, so only the outer edge shows), thinner lines inside, and the eyes. `fills` colours the shapes, for the
+ * fake photos of a coloured sheet.
+ */
+export function artGroup({ shapes, details, eyes }: Figure, fills = ['#fff']) {
+	return (
+		`<g fill="${INK}" stroke="${INK}" stroke-width="20" stroke-linejoin="round">${paths(shapes)}</g>` +
+		shapes.map((d, i) => `<path d="${d}" fill="${fills[i % fills.length]}"/>`).join('') +
+		`<g fill="none" stroke="${INK}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">${paths(details)}</g>` +
+		eyes.map(eyeSvg).join('')
+	);
+}
+
+const svg = (content: string) =>
+	`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${DRAWING.w} ${DRAWING.h}" width="${DRAWING.w}" height="${DRAWING.h}">${content}</svg>`;
+
+/** Just the drawing, on white: for fake-colouring the sample creatures. */
+export const artSvg = (figure: Figure) =>
+	svg(`<rect width="${DRAWING.w}" height="${DRAWING.h}" fill="#fff"/>${artGroup(figure)}`);
+
+/**
+ * The figure's mask: its shapes grown by 6 units. That puts the 3D figure's edge in the middle of the thick outline,
+ * so even paper scanned a little askew doesn't show a white edge.
+ */
+export const maskSvg = ({ shapes }: Figure) =>
+	svg(
+		`<g fill="#000" stroke="#000" stroke-width="12" stroke-linejoin="round">${paths(shapes)}</g>`
+	);

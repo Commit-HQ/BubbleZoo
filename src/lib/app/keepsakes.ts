@@ -7,9 +7,15 @@ import type { Keepsake } from '#lib/worlds/room.ts';
 
 type Packed = Omit<Keepsake, 'drawing'> & { drawing?: { picture: Blob; name?: Blob } };
 
-function blobOf(canvas: HTMLCanvasElement, type: string) {
-	return new Promise<Blob>((resolve, reject) =>
-		canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('Not packed'))), type, 0.92)
+/** What each unpacked picture was packed as, so it goes back as it came instead of being packed again. */
+const unpacked = new WeakMap<HTMLCanvasElement, Blob>();
+
+async function blobOf(canvas: HTMLCanvasElement, type: string) {
+	return (
+		unpacked.get(canvas) ??
+		new Promise<Blob>((resolve, reject) =>
+			canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('Not packed'))), type, 0.92)
+		)
 	);
 }
 
@@ -20,6 +26,7 @@ async function canvasOf(blob: Blob) {
 	canvas.height = bitmap.height;
 	canvas.getContext('2d')!.drawImage(bitmap, 0, 0);
 	bitmap.close();
+	unpacked.set(canvas, blob);
 	return canvas;
 }
 

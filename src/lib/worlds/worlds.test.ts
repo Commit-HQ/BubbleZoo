@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { messages } from '#lib/i18n/index.ts';
-import { allSpecies, isLand, speciesCount, worlds } from './index.ts';
+import { allSpecies, isLand, worlds } from './index.ts';
 
 // Every world's species share one row of numbers, which printed sheets carry in their markers, so no two may
 // share a number or an id (docs/adr/0002-a-sheet-that-names-itself.md).
@@ -9,7 +9,8 @@ it('gives every species of every world a number and an id of its own', () => {
 	expect(new Set(numbers).size).toBe(numbers.length);
 	const ids = allSpecies.map((s) => s.id);
 	expect(new Set(ids).size).toBe(ids.length);
-	expect(speciesCount).toBeLessThanOrEqual(62);
+	// The markers' dictionary has enough for 62 of them, four each.
+	expect(Math.max(...numbers)).toBeLessThan(62);
 });
 
 it('keeps each world’s species in its own block of numbers', () => {

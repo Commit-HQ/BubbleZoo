@@ -1,14 +1,13 @@
 // A creature's 3D body from the outline on its colouring sheet, like an inflated paper cut-out: the outline's
 // mask → its edge (marching squares) → triangles (Delaunay, constrained to keep the edge) → height from
 // Poisson's equation (a circle becomes a hemisphere) → front and back faces that meet at the edge. The UV is
-// the spot on the sheet, so the child's drawing is the texture. One geometry per species; creatures of the
-// same species differ only in their texture. Browser-only.
+// the spot on the sheet, so the child's drawing is the texture. One geometry per species, kept for as long as the
+// page is open; creatures of the same species differ only in their texture. Browser-only.
 
 import Constrainautor from '@kninnug/constrainautor';
 import Delaunator from 'delaunator';
 import * as THREE from 'three';
-import type { Pt } from '#lib/paper/art.ts';
-import { ART, maskSvg } from '#lib/paper/sheet.ts';
+import { DRAWING, maskSvg, type Pt } from '#lib/paper/art.ts';
 import type { Figure as Species } from '#lib/worlds/types.ts';
 
 export type Shape = {
@@ -25,7 +24,8 @@ export type Shape = {
 const EDGE = 6;
 const GRID = 14;
 
-export async function rasterize(svg: string, width = ART.w, height = ART.h): Promise<ImageData> {
+/** A drawing's pixels, 1000 × 560. */
+export async function rasterize(svg: string): Promise<ImageData> {
 	const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
 	const image = new Image();
 	image.src = url;
@@ -35,15 +35,19 @@ export async function rasterize(svg: string, width = ART.w, height = ART.h): Pro
 		URL.revokeObjectURL(url);
 	}
 	const canvas = document.createElement('canvas');
-	canvas.width = width;
-	canvas.height = height;
+	canvas.width = DRAWING.w;
+	canvas.height = DRAWING.h;
 	const context = canvas.getContext('2d', { willReadFrequently: true })!;
-	context.drawImage(image, 0, 0, width, height);
-	return context.getImageData(0, 0, width, height);
+	context.drawImage(image, 0, 0, DRAWING.w, DRAWING.h);
+	return context.getImageData(0, 0, DRAWING.w, DRAWING.h);
 }
 
-/** Closed lines at `level` (marching squares), with points between pixels. Beyond the image is outside. */
-export function contours(value: Float32Array, width: number, height: number, level = 0.5): Pt[][] {
+/**
+ * Closed lines between what's more than half in and what isn't (marching squares), with points between pixels.
+ * Beyond the image is outside.
+ */
+export function contours(value: Float32Array, width: number, height: number): Pt[][] {
+	const level = 0.5;
 	const v = (i: number, j: number) =>
 		i < 0 || j < 0 || i >= width || j >= height ? 0 : value[j * width + i];
 	const stride = width + 2;
@@ -151,7 +155,7 @@ export function contours(value: Float32Array, width: number, height: number, lev
 }
 
 /** Points along a closed line, evenly spaced about `spacing` apart. */
-export function resample(loop: Pt[], spacing: number): Pt[] {
+function resample(loop: Pt[], spacing: number): Pt[] {
 	let total = 0;
 	for (let i = 0; i < loop.length; i++) {
 		const a = loop[i];
@@ -176,7 +180,8 @@ export function resample(loop: Pt[], spacing: number): Pt[] {
 	return out;
 }
 
-function area(loop: Pt[]) {
+/** The area inside a closed line: negative when it goes round the other way. */
+export function area(loop: Pt[]) {
 	let sum = 0;
 	for (let i = 0; i < loop.length; i++) {
 		const a = loop[i];
@@ -223,8 +228,27 @@ function distanceInside(inside: Uint8Array, width: number, height: number) {
 	return d;
 }
 
-export async function buildShape(species: Species): Promise<Shape> {
-	const { w: width, h: height } = ART;
+/** Drawing units to local coordinates: the outline's middle is the origin, and its longer side, `scale` long, is 1. */
+const localFrom =
+	(cu: number, cv: number, scale: number) =>
+	(u: number, v: number): Pt => [(u - cu) / scale, (cv - v) / scale];
+
+/** Every body made so far, by its species' id. */
+const shapes = new Map<string, Promise<Shape>>();
+
+/** A species' body: made the first time it's asked for, and kept, so its world opens faster the next time. */
+export function shapeOf(species: Species) {
+	const made = shapes.get(species.id);
+	if (made) return made;
+	const shape = buildShape(species);
+	shapes.set(species.id, shape);
+	// One that couldn't be made is tried again the next time.
+	shape.catch(() => shapes.delete(species.id));
+	return shape;
+}
+
+async function buildShape(species: Species): Promise<Shape> {
+	const { w: width, h: height } = DRAWING;
 	const image = await rasterize(maskSvg(species));
 	const value = new Float32Array(width * height);
 	const inside = new Uint8Array(width * height);
@@ -312,7 +336,7 @@ export async function buildShape(species: Species): Promise<Shape> {
 		if (change < 1e-4) break;
 	}
 
-	// Local coordinates: the outline's centre is at the origin and its longer side is 1.
+	// Local coordinates, from the outline's box.
 	let minU = Infinity,
 		minV = Infinity,
 		maxU = -Infinity,
@@ -324,10 +348,8 @@ export async function buildShape(species: Species): Promise<Shape> {
 		minV = Math.min(minV, v);
 		maxV = Math.max(maxV, v);
 	}
-	const cu = (minU + maxU) / 2;
-	const cv = (minV + maxV) / 2;
 	const scale = Math.max(maxU - minU, maxV - minV);
-	const toLocal = (u: number, v: number): Pt => [(u - cu) / scale, (cv - v) / scale];
+	const toLocal = localFrom((minU + maxU) / 2, (minV + maxV) / 2, scale);
 
 	const interior = points.length - boundaryCount;
 	const vertexCount = points.length + interior;

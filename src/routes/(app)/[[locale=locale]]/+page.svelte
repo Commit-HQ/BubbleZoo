@@ -8,11 +8,10 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import { messages } from '#lib/i18n/index.ts';
 	import type { Camera } from '#lib/media/camera.ts';
-	import type { Scanned } from '#lib/paper/scanner.ts';
 	import type { Aquarium } from '#lib/sea/aquarium.ts';
 	import type { Stage } from '#lib/land/stage.ts';
 	import { isLand, isWorld, worldById, worldOf, worlds, type WorldId } from '#lib/worlds/index.ts';
-	import { SIZES } from '#lib/worlds/room.ts';
+	import type { Drawing } from '#lib/worlds/room.ts';
 	import type { PageProps } from './$types';
 
 	// The app's home, on the whole screen of a smart board: a world, the sea unless a grown-up chose another, where
@@ -26,7 +25,7 @@
 	let { data }: PageProps = $props();
 	const t = $derived(messages[data.locale]);
 
-	let host = $state<HTMLDivElement>();
+	let host: HTMLDivElement | undefined;
 	let porthole = $state<ReturnType<typeof Porthole>>();
 	let scene: Aquarium | Stage | undefined;
 	let ready = $state(false);
@@ -62,7 +61,7 @@
 	});
 	let opening = 0;
 	/** Sheets caught before the world was ready, which come in once it is. */
-	const waiting: [Scanned, { x: number; y: number }][] = [];
+	const waiting: [Drawing, { x: number; y: number }][] = [];
 	/** The children's creatures of the worlds that aren't on the screen. */
 	const keepsakes = new Keepsakes();
 
@@ -90,13 +89,10 @@
 				created = new Aquarium(host);
 			}
 			scene = created;
-			created.sound = settings.sounds;
-			created.room = settings.room;
-			created.together.sensitivity = settings.together;
-			created.sizeCreatures(SIZES[settings.size]);
+			created.apply(settings);
 			// For trying things in the browser's console during development (docs/development.md).
 			if (import.meta.env.DEV) (window as unknown as { sea: unknown }).sea = created;
-			await created.init(await kept);
+			await created.init(kept);
 			if (ticket !== opening) return;
 			ready = true;
 			for (const [scanned, at] of waiting.splice(0)) comeIn(scanned, at);
@@ -142,7 +138,7 @@
 		noticeTimer = window.setTimeout(() => (notice = undefined), 4500);
 	}
 
-	function comeIn(scanned: Scanned, at: { x: number; y: number }) {
+	function comeIn(scanned: Drawing, at: { x: number; y: number }) {
 		if (!ready) {
 			waiting.push([scanned, at]);
 			return;
@@ -168,16 +164,7 @@
 		settings = next;
 		if (next.world !== before.world) keptWorld = next.world;
 		saveSettings({ ...next, world: keptWorld });
-		// Turned off, the sounds already playing stop too, a storm's wind with the rest.
-		// The sounds load with the world, so they're there already when there's anything to stop.
-		if (before.sounds && !next.sounds)
-			void import('#lib/media/sound.ts').then(({ silence }) => silence());
-		if (scene) {
-			scene.sound = next.sounds;
-			scene.room = next.room;
-			scene.together.sensitivity = next.together;
-			if (next.size !== before.size) scene.sizeCreatures(SIZES[next.size]);
-		}
+		scene?.apply(next);
 		if (next.world !== before.world) void open(next.world);
 	}
 </script>
