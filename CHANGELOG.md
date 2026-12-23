@@ -2,6 +2,13 @@
 
 What's new in each version of BubbleZoo, newest first. The version a page was built from is in the footer of the privacy page.
 
+## 0.3.1 (2026-12-23)
+
+Lighter worlds for slow boards, and a storm whose leaves go with every finger.
+
+- In the forest, the leaves whirl along each finger that stirs them, however many children drag at the same time. In space, the meteors keep closer to the way the children drag.
+- The worlds take less work to draw, to help slow boards: the scenery is drawn in fewer pieces, the sea lays out its kelp and rocks again only when the screen changes shape, and the arrows and the cog no longer blur what moves behind them, but are a little darker instead.
+
 ## 0.3.0 (2026-12-06)
 
 What the children make together: weather when the whole group drags, the world's wonder when they all tap.
