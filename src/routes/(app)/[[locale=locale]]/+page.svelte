@@ -217,12 +217,13 @@
 		class="fixed top-[max(0.75rem,env(safe-area-inset-top))] right-[max(0.75rem,env(safe-area-inset-right))] z-30 flex items-center gap-3"
 	>
 		<!-- When a grown-up turns them on: a world back or on with a touch, and a dot for each world, so anyone can
-		     see how many there are and which one this is. -->
+		     see how many there are and which one this is. Neither they nor the cog blur the world behind them: it
+		     moves all the time, so a blur would cost a slow board's graphics dearly in every frame. -->
 		{#if settings.arrows}
 			<div
 				role="group"
 				aria-label={t.app.world.worlds}
-				class="flex h-12 items-center rounded-full bg-black/25 text-white/85 ring-1 ring-white/20 backdrop-blur"
+				class="flex h-12 items-center rounded-full bg-black/35 text-white/85 ring-1 ring-white/20"
 			>
 				<button
 					type="button"
@@ -254,7 +255,7 @@
 		<!-- For grown-ups, behind a sum: small and out of the way, high in a corner, far from the porthole. -->
 		<button
 			type="button"
-			class="grid size-12 place-items-center rounded-full bg-black/25 text-white/80 ring-1 ring-white/20 backdrop-blur transition hover:bg-black/40 hover:text-white"
+			class="grid size-12 place-items-center rounded-full bg-black/35 text-white/80 ring-1 ring-white/20 transition hover:bg-black/50 hover:text-white"
 			aria-label={t.app.world.settings}
 			onclick={() => (settingsOpen = true)}
 		>
