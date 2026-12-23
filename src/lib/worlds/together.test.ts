@@ -17,10 +17,16 @@ const FRAME = 1 / 30;
 
 /** A gathering that remembers what it was told, and bursts for `length` seconds. */
 function watch(length = 20) {
-	const seen = { levels: [] as number[], touched: 0, bursts: 0, left: 0, disposed: false };
+	const seen = {
+		levels: [] as number[],
+		touched: [] as number[][],
+		bursts: 0,
+		left: 0,
+		disposed: false
+	};
 	const gathering: Gathering = {
 		gather: (_, level) => seen.levels.push(level),
-		touched: () => seen.touched++,
+		touched: (...touch) => seen.touched.push(touch),
 		burst: () => {
 			seen.bursts++;
 			seen.left = length;
@@ -138,7 +144,7 @@ describe('made together', () => {
 		const { together, tap } = world();
 		tapping(together, [0.5], 6, 20);
 		expect(Math.max(...tap.levels)).toBeLessThanOrEqual(shown(0.4) + 0.01);
-		expect(tap.touched).toBeGreaterThan(100);
+		expect(tap.touched.length).toBeGreaterThan(100);
 	});
 
 	it('bursts for children spread along the board, after a few seconds of it', () => {
@@ -168,7 +174,7 @@ describe('made together', () => {
 		const reached = together.level.tap;
 		expect(reached).toBeGreaterThan(0.3);
 		expect(reached).toBeLessThan(1);
-		expect(tap.touched).toBeGreaterThan(10);
+		expect(tap.touched.length).toBeGreaterThan(10);
 		for (let t = 0; t < 2; t += FRAME) together.update(FRAME);
 		// It falls slowly, so a pause to breathe doesn't lose it all.
 		expect(together.level.tap).toBeGreaterThan(reached - 2 * FALL - 0.01);
@@ -176,6 +182,23 @@ describe('made together', () => {
 		for (let t = 0; t < 20; t += FRAME) together.update(FRAME);
 		expect(together.level.tap).toBe(0);
 		expect(tap.levels.at(-1)).toBe(0);
+	});
+
+	it('tells the world which way each finger goes, whoever else drags at the same time', () => {
+		const { together, drag, tap } = world();
+		// One finger goes across and another down, by turns, and each fifth of their steps counts.
+		for (let i = 0; i < 40; i++) {
+			together.drag(100 + i * 12, 300, 112 + i * 12, 300, WIDTH, HEIGHT, 100);
+			together.drag(900, 200 + i * 12, 900, 212 + i * 12, WIDTH, HEIGHT, 900);
+		}
+		const across = drag.touched.filter(([x]) => x < 900);
+		const down = drag.touched.filter(([x]) => x === 900);
+		expect(across.length).toBeGreaterThan(3);
+		expect(down.length).toBeGreaterThan(3);
+		for (const [, , dx, dy] of across) expect([dx, dy]).toEqual([12, 0]);
+		for (const [, , dx, dy] of down) expect([dx, dy]).toEqual([0, 12]);
+		together.tap(500, 400, WIDTH);
+		expect(tap.touched).toEqual([[500, 400, 0, 0]]);
 	});
 
 	it('bursts one gesture at a time, rests after it, and keeps the world’s happenings quiet', () => {

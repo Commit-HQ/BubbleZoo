@@ -33,12 +33,8 @@ const GATHER = {
 	hush: 0.25
 } as const;
 
-/** How the dragged way is found from the touches the group's measure counts (every ~60 px of all drags). */
+/** How the way the children drag is found from the drags the group's measure counts (every ~60 px of them all). */
 const TRACK = {
-	/** How far a finger's next counted point may be from its last, in pixels. */
-	reach: 420,
-	/** How long a finger's last point is remembered, in seconds. */
-	memory: 1.2,
 	/** How long the steps so far count towards the way: they lose about two thirds in this many seconds. */
 	forget: 3,
 	/** How many steps' worth it takes before the way follows them. */
@@ -140,8 +136,6 @@ export class MeteorStorm implements Gathering {
 	private readonly way = new THREE.Vector2(random() < 0.5 ? -1 : 1, -0.45).normalize();
 	/** The steps the fingers took lately, on the screen (y down), which the way follows. */
 	private readonly pull = new THREE.Vector2();
-	/** Each finger's last counted point, as far as the counted points tell them apart. */
-	private readonly trail: { x: number; y: number; time: number }[] = [];
 	/** Seconds since the storm began. */
 	private storm = 0;
 	/** How bright the glow at the edge is now. */
@@ -177,24 +171,10 @@ export class MeteorStorm implements Gathering {
 	}
 
 	/** A child's drag, now and then: a step to find the way from, and a few sparkles at their finger. */
-	touched(x: number, y: number) {
-		let last: (typeof this.trail)[number] | undefined;
-		let distance: number = TRACK.reach;
-		for (const point of this.trail) {
-			const d = Math.hypot(x - point.x, y - point.y);
-			if (this.host.time - point.time < TRACK.memory && d > 1 && d < distance) {
-				distance = d;
-				last = point;
-			}
-		}
-		if (last) {
-			this.pull.x += (x - last.x) / distance;
-			this.pull.y += (y - last.y) / distance;
-			Object.assign(last, { x, y, time: this.host.time });
-		} else this.trail.push({ x, y, time: this.host.time });
-		for (let i = this.trail.length - 1; i >= 0; i--)
-			if (this.host.time - this.trail[i].time > TRACK.memory) this.trail.splice(i, 1);
-		if (this.trail.length > 16) this.trail.shift();
+	touched(x: number, y: number, dx: number, dy: number) {
+		const step = Math.hypot(dx, dy);
+		this.pull.x += dx / step;
+		this.pull.y += dy / step;
 		const colour = pick(STORM.colours);
 		this.host.particles.burst(Kind.Sparkle, this.host.worldAt(x, y, -3), ['#ffffff', colour], 3, {
 			size: 0.3,
@@ -239,7 +219,6 @@ export class MeteorStorm implements Gathering {
 		if (t < STORM.length || this.meteors.length) return true;
 		// The next one finds its way afresh.
 		this.pull.set(0, 0);
-		this.trail.length = 0;
 		return false;
 	}
 

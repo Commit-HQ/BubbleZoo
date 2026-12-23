@@ -82,8 +82,11 @@ export interface Gathering {
 	 * falls; at 0 it should show nothing and cost next to nothing.
 	 */
 	gather(dt: number, level: number): void;
-	/** A touch that counted, as a tap where it landed or a drag where it is now and then: for something there. */
-	touched?(x: number, y: number): void;
+	/**
+	 * A touch that counted, as a tap where it landed or a drag where it is now and then: for something there. A drag
+	 * says which way its finger was going, `dx` across and `dy` down the screen; for a tap they're 0.
+	 */
+	touched?(x: number, y: number, dx: number, dy: number): void;
 	/** The group made it: the big thing begins. */
 	burst(): void;
 	/** Every frame while it bursts: false once it's over and the world is calm again. */
@@ -172,7 +175,7 @@ export class Together {
 	tap(x: number, y: number, width: number) {
 		if (!this.counting('tap')) return;
 		this.measure.add('tap', x / width, 1);
-		this.gatherings.tap.touched?.(x, y);
+		this.gatherings.tap.touched?.(x, y, 0, 0);
 	}
 
 	/**
@@ -195,7 +198,7 @@ export class Together {
 		this.dragged += distance;
 		if (this.dragged < DRAG_STEP) return;
 		this.dragged = 0;
-		this.gatherings.drag.touched?.(x1, y1);
+		this.gatherings.drag.touched?.(x1, y1, x1 - x0, y1 - y0);
 	}
 
 	update(dt: number) {

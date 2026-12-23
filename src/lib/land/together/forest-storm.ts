@@ -152,7 +152,6 @@ export class Storm implements Gathering {
 	private swings = 0;
 	/** How many sighs of wind have been heard as it gathers. */
 	private sighs = 0;
-	private last = { x: 0, y: 0, time: -9 };
 	private clock = 0;
 
 	constructor(private readonly host: Host) {
@@ -220,15 +219,9 @@ export class Storm implements Gathering {
 	}
 
 	/** A drag that counted: a little whirl of leaves blown along the finger. */
-	touched(x: number, y: number) {
-		let ahead = new THREE.Vector2(this.way, 0);
-		const { width } = this.host.screen();
-		if (
-			this.clock - this.last.time < 0.4 &&
-			Math.hypot(x - this.last.x, y - this.last.y) < width * 0.12
-		)
-			ahead = new THREE.Vector2(x - this.last.x, this.last.y - y).normalize();
-		this.last = { x, y, time: this.clock };
+	touched(x: number, y: number, dx: number, dy: number) {
+		// The screen's y goes down, the world's up.
+		const ahead = new THREE.Vector2(dx, -dy).normalize();
 		const at = this.host.worldAt(x, y);
 		at.y = Math.max(at.y, GROUND + 0.5);
 		for (let i = 0; i < 3; i++)
